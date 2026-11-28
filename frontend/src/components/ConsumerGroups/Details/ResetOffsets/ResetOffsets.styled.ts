@@ -27,3 +27,46 @@ export const DatePickerInput = styled(DatePicker)`
     outline: none;
   }
 `;
+
+export const ActionButtons = styled.div`
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 8px;
+`;
+
+export const PreviewPanel = styled.div`
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 6px;
+  border: 1px solid ${({ theme }) => theme.layout.stuffBorderColor};
+  background-color: ${({ theme }) => theme.layout.mainBackgroundColor};
+`;
+
+export const PreviewHeader = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+`;
+
+export const WarningBanner = styled.div`
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  border: 1px solid ${({ theme }) => theme.alert.color.warning};
+  color: ${({ theme }) => theme.alert.color.warning};
+`;
+
+export const DeltaText = styled.span<{ $delta: number }>`
+  font-weight: 600;
+  color: ${({ $delta, theme }) => {
+    if ($delta < 0) return theme.lag.down;
+    if ($delta > 0) return theme.lag.up;
+    return theme.lag.same;
+  }};
+`;

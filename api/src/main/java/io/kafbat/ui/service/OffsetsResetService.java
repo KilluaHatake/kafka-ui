@@ -8,15 +8,21 @@ import static org.apache.kafka.common.ConsumerGroupState.EMPTY;
 import com.google.common.base.Preconditions;
 import io.kafbat.ui.exception.NotFoundException;
 import io.kafbat.ui.exception.ValidationException;
+import io.kafbat.ui.model.ConsumerGroupOffsetsResetDTO;
 import io.kafbat.ui.model.KafkaCluster;
+import io.kafbat.ui.model.offsets.OffsetsResetPreview;
+import io.kafbat.ui.model.offsets.OffsetsResetPreview.PartitionOffsetPreview;
 import jakarta.annotation.Nullable;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.admin.ConsumerGroupDescription;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.stereotype.Component;
@@ -93,32 +99,147 @@ public class OffsetsResetService {
     );
   }
 
+  public Mono<OffsetsResetPreview> previewResetOffsets(
+      KafkaCluster cluster,
+      String groupId,
+      ConsumerGroupOffsetsResetDTO reset) {
+    if (reset == null || reset.getTopic() == null || reset.getResetType() == null) {
+      return Mono.error(new ValidationException("topic and resetType are required for preview"));
+    }
+    return adminClientService.get(cluster)
+        .flatMap(ac -> describeConsumerGroup(ac, groupId)
+            .flatMap(cg -> computeTargetOffsets(ac, reset)
+                .flatMap(targetOffsets -> buildPreviewResponse(ac, groupId, cg, reset, targetOffsets))));
+  }
+
+  private Mono<Map<TopicPartition, Long>> computeTargetOffsets(
+      ReactiveAdminClient ac,
+      ConsumerGroupOffsetsResetDTO reset) {
+    String topic = reset.getTopic();
+    Collection<Integer> partitions = reset.getPartitions();
+    return switch (reset.getResetType()) {
+      case EARLIEST -> offsets(ac, topic, partitions, OffsetSpec.earliest());
+      case LATEST -> offsets(ac, topic, partitions, OffsetSpec.latest());
+      case TIMESTAMP -> {
+        if (reset.getResetToTimestamp() == null) {
+          yield Mono.error(new ValidationException("resetToTimestamp is required when TIMESTAMP reset type used"));
+        }
+        yield offsets(ac, topic, partitions, OffsetSpec.forTimestamp(reset.getResetToTimestamp()))
+            .flatMap(found -> offsets(ac, topic, partitions, OffsetSpec.latest())
+                .map(end -> editTsOffsets(found, end)));
+      }
+      case OFFSET -> {
+        if (reset.getPartitionsOffsets() == null || reset.getPartitionsOffsets().isEmpty()) {
+          yield Mono.error(new ValidationException("partitionsOffsets is required when OFFSET reset type used"));
+        }
+        Map<TopicPartition, Long> raw = reset.getPartitionsOffsets().stream()
+            .collect(toMap(
+                p -> new TopicPartition(topic, p.getPartition()),
+                p -> Optional.ofNullable(p.getOffset()).orElse(0L),
+                (a, b) -> b));
+        yield ac.listOffsets(raw.keySet(), OffsetSpec.earliest(), true)
+            .flatMap(earliest -> ac.listOffsets(raw.keySet(), OffsetSpec.latest(), true)
+                .map(latest -> editOffsetsBounds(raw, earliest, latest)));
+      }
+    };
+  }
+
+  private Mono<OffsetsResetPreview> buildPreviewResponse(
+      ReactiveAdminClient ac,
+      String groupId,
+      ConsumerGroupDescription cg,
+      ConsumerGroupOffsetsResetDTO reset,
+      Map<TopicPartition, Long> targetOffsets) {
+    if (targetOffsets.isEmpty()) {
+      return Mono.just(OffsetsResetPreview.builder()
+          .groupId(groupId)
+          .topic(reset.getTopic())
+          .resetType(reset.getResetType())
+          .groupState(cg.state().name())
+          .canResetDirectly(Set.of(DEAD, EMPTY).contains(cg.state()))
+          .totalDeltaMessages(0L)
+          .totalMessagesAffected(0L)
+          .partitions(List.of())
+          .build());
+    }
+
+    return Mono.zip(
+        ac.listConsumerGroupOffsets(List.of(groupId), null)
+            .map(table -> table.row(groupId))
+            .defaultIfEmpty(Map.of()),
+        ac.listOffsets(targetOffsets.keySet(), OffsetSpec.earliest(), true),
+        ac.listOffsets(targetOffsets.keySet(), OffsetSpec.latest(), true)
+    ).map(tuple -> {
+      Map<TopicPartition, Long> currentOffsets = tuple.getT1();
+      Map<TopicPartition, Long> earliestOffsets = tuple.getT2();
+      Map<TopicPartition, Long> latestOffsets = tuple.getT3();
+
+      List<PartitionOffsetPreview> partitionPreviews = targetOffsets.entrySet().stream()
+          .sorted(Comparator.comparingInt(e -> e.getKey().partition()))
+          .map(entry -> {
+            TopicPartition tp = entry.getKey();
+            long target = entry.getValue();
+            Long current = currentOffsets.get(tp);
+            long earliest = earliestOffsets.getOrDefault(tp, 0L);
+            long latest = latestOffsets.getOrDefault(tp, target);
+            long delta = current != null ? target - current : 0L;
+            return PartitionOffsetPreview.builder()
+                .partition(tp.partition())
+                .currentOffset(current)
+                .targetOffset(target)
+                .earliestOffset(earliest)
+                .latestOffset(latest)
+                .deltaMessages(delta)
+                .build();
+          })
+          .toList();
+
+      long totalDelta = partitionPreviews.stream().mapToLong(PartitionOffsetPreview::getDeltaMessages).sum();
+      long totalAffected = partitionPreviews.stream()
+          .mapToLong(p -> Math.abs(p.getDeltaMessages()))
+          .sum();
+
+      return OffsetsResetPreview.builder()
+          .groupId(groupId)
+          .topic(reset.getTopic())
+          .resetType(reset.getResetType())
+          .groupState(cg.state().name())
+          .canResetDirectly(Set.of(DEAD, EMPTY).contains(cg.state()))
+          .totalDeltaMessages(totalDelta)
+          .totalMessagesAffected(totalAffected)
+          .partitions(partitionPreviews)
+          .build();
+    });
+  }
+
+  private Mono<ConsumerGroupDescription> describeConsumerGroup(ReactiveAdminClient ac, String groupId) {
+    // we need to call listConsumerGroups() to check group existence, because
+    // describeConsumerGroups() will return consumer group even if it doesn't exist
+    return ac.listConsumerGroupNames()
+        .filter(cgs -> cgs.stream().anyMatch(g -> g.equals(groupId)))
+        .flatMap(cgs -> ac.describeConsumerGroups(List.of(groupId)))
+        .filter(cgs -> cgs.containsKey(groupId))
+        .map(cgs -> cgs.get(groupId))
+        .switchIfEmpty(Mono.error(new NotFoundException("Consumer group not found")));
+  }
+
   private Mono<ReactiveAdminClient> checkGroupCondition(KafkaCluster cluster, String groupId) {
     return adminClientService.get(cluster)
-        .flatMap(ac ->
-            // we need to call listConsumerGroups() to check group existence, because
-            // describeConsumerGroups() will return consumer group even if it doesn't exist
-            ac.listConsumerGroupNames()
-                .filter(cgs -> cgs.stream().anyMatch(g -> g.equals(groupId)))
-                .flatMap(cgs -> ac.describeConsumerGroups(List.of(groupId)))
-                .filter(cgs -> cgs.containsKey(groupId))
-                .map(cgs -> cgs.get(groupId))
-                .flatMap(cg -> {
-                  if (!Set.of(DEAD, EMPTY).contains(cg.state())) {
-                    return Mono.error(
-                        new ValidationException(
-                            String.format(
-                                "Group's offsets can be reset only if group is inactive,"
-                                    + " but group is in %s state",
-                                cg.state()
-                            )
+        .flatMap(ac -> describeConsumerGroup(ac, groupId)
+            .flatMap(cg -> {
+              if (!Set.of(DEAD, EMPTY).contains(cg.state())) {
+                return Mono.error(
+                    new ValidationException(
+                        String.format(
+                            "Group's offsets can be reset only if group is inactive,"
+                                + " but group is in %s state",
+                            cg.state()
                         )
-                    );
-                  }
-                  return Mono.just(ac);
-                })
-                .switchIfEmpty(Mono.error(new NotFoundException("Consumer group not found")))
-        );
+                    )
+                );
+              }
+              return Mono.just(ac);
+            }));
   }
 
   private Map<TopicPartition, Long> editTsOffsets(Map<TopicPartition, Long> foundTsOffsets,

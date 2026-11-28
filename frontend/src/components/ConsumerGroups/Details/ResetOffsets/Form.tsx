@@ -20,10 +20,17 @@ import { Button } from 'components/common/Button/Button';
 import Input from 'components/common/Input/Input';
 import { FormError } from 'components/common/Input/Input.styled';
 import useAppParams from 'lib/hooks/useAppParams';
-import { useResetConsumerGroupOffsetsMutation } from 'lib/hooks/api/consumers';
+import {
+  OffsetsResetPreview,
+  usePreviewConsumerGroupOffsetsResetMutation,
+  useResetConsumerGroupOffsetsMutation,
+} from 'lib/hooks/api/consumers';
 import { FlexFieldset, StyledForm } from 'components/common/Form/Form.styled';
 import ControlledSelect from 'components/common/Select/ControlledSelect';
 import { useTimezone } from 'lib/hooks/useTimezones';
+import { Table } from 'components/common/table/Table/Table.styled';
+import TableHeaderCell from 'components/common/table/TableHeaderCell/TableHeaderCell';
+import { showServerError } from 'lib/errorHandling';
 
 import * as S from './ResetOffsets.styled';
 
@@ -32,6 +39,12 @@ interface FormProps {
   topics: string[];
   partitions: ConsumerGroupDetails['partitions'];
 }
+
+const formatDelta = (delta: number): string => {
+  if (delta > 0) return `+${delta} (skip)`;
+  if (delta < 0) return `${delta} (rewind)`;
+  return '0';
+};
 
 const resetTypeOptions = Object.values(ConsumerGroupOffsetsResetType).map(
   (value) => ({ value, label: value })
@@ -42,6 +55,11 @@ const Form: React.FC<FormProps> = ({ defaultValues, partitions, topics }) => {
   const { getDateInCurrentTimezone } = useTimezone();
   const routerParams = useAppParams<ClusterGroupParam>();
   const reset = useResetConsumerGroupOffsetsMutation(routerParams);
+  const previewMutation =
+    usePreviewConsumerGroupOffsetsResetMutation(routerParams);
+  const [preview, setPreview] = React.useState<OffsetsResetPreview | null>(
+    null
+  );
   const topicOptions = React.useMemo(
     () => topics.map((value) => ({ value, label: value })),
     [topics]
@@ -93,9 +111,29 @@ const Form: React.FC<FormProps> = ({ defaultValues, partitions, topics }) => {
     );
   };
 
+  const prevTopicRef = React.useRef(topicValue);
+
   React.useEffect(() => {
-    onSelectedPartitionsChange([]);
+    if (prevTopicRef.current !== topicValue) {
+      prevTopicRef.current = topicValue;
+      onSelectedPartitionsChange([]);
+      setPreview(null);
+    }
   }, [topicValue]);
+
+  React.useEffect(() => {
+    setPreview(null);
+  }, [resetTypeValue]);
+
+  const onPreview = async () => {
+    try {
+      const formValues = methods.getValues();
+      const result = await previewMutation.mutateAsync(formValues);
+      setPreview(result);
+    } catch (err) {
+      showServerError(err);
+    }
+  };
 
   const onSubmit = async (data: ConsumerGroupOffsetsReset) => {
     await reset.mutateAsync(data);
@@ -187,7 +225,16 @@ const Form: React.FC<FormProps> = ({ defaultValues, partitions, topics }) => {
               </S.OffsetsWrapper>
             )}
         </FlexFieldset>
-        <div>
+        <S.ActionButtons>
+          <Button
+            buttonSize="M"
+            buttonType="secondary"
+            type="button"
+            disabled={partitionsValue.length === 0 || previewMutation.isPending}
+            onClick={onPreview}
+          >
+            {previewMutation.isPending ? 'Previewing...' : 'Preview Impact'}
+          </Button>
           <Button
             buttonSize="M"
             buttonType="primary"
@@ -196,7 +243,65 @@ const Form: React.FC<FormProps> = ({ defaultValues, partitions, topics }) => {
           >
             Reset Offsets
           </Button>
-        </div>
+        </S.ActionButtons>
+
+        {preview && (
+          <S.PreviewPanel data-testid="offsets-reset-preview">
+            <S.PreviewHeader>
+              <div>
+                <strong>Dry-Run Impact ({preview.topic})</strong> — Group State:{' '}
+                <strong>{preview.groupState}</strong>
+              </div>
+              <div>
+                Total affected messages:{' '}
+                <strong>
+                  {preview.totalMessagesAffected.toLocaleString()}
+                </strong>{' '}
+                (Net delta:{' '}
+                <S.DeltaText $delta={preview.totalDeltaMessages}>
+                  {preview.totalDeltaMessages > 0
+                    ? `+${preview.totalDeltaMessages}`
+                    : preview.totalDeltaMessages}
+                </S.DeltaText>
+                )
+              </div>
+            </S.PreviewHeader>
+            {!preview.canResetDirectly && (
+              <S.WarningBanner>
+                Group is currently in {preview.groupState} state. Stop consumers
+                (EMPTY/DEAD) before applying reset.
+              </S.WarningBanner>
+            )}
+            <Table isFullwidth>
+              <thead>
+                <tr>
+                  <TableHeaderCell title="Partition" />
+                  <TableHeaderCell title="Current Offset" />
+                  <TableHeaderCell title="Target Offset" />
+                  <TableHeaderCell title="Available Range" />
+                  <TableHeaderCell title="Delta (Messages)" />
+                </tr>
+              </thead>
+              <tbody>
+                {preview.partitions.map((row) => (
+                  <tr key={row.partition}>
+                    <td>{row.partition}</td>
+                    <td>{row.currentOffset ?? '—'}</td>
+                    <td>{row.targetOffset}</td>
+                    <td>
+                      {row.earliestOffset} – {row.latestOffset}
+                    </td>
+                    <td>
+                      <S.DeltaText $delta={row.deltaMessages}>
+                        {formatDelta(row.deltaMessages)}
+                      </S.DeltaText>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </S.PreviewPanel>
+        )}
       </StyledForm>
     </FormProvider>
   );

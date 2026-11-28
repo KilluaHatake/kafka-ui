@@ -19,11 +19,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.QuorumInfo;
 import org.apache.kafka.common.errors.ClusterAuthorizationException;
 import org.apache.kafka.common.errors.UnsupportedVersionException;
 import org.jetbrains.annotations.NotNull;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
@@ -39,8 +41,16 @@ public class StatisticsService {
   private final ClustersProperties clustersProperties;
   private final QuorumInfoMapper quorumInfoMapper;
 
+  @Setter(onMethod_ = @Autowired(required = false))
+  private ConsumerLagHistoryService consumerLagHistoryService;
+
   public Mono<Statistics> updateCache(KafkaCluster c) {
-    return getStatistics(c).doOnSuccess(m -> cache.replace(c, m));
+    return getStatistics(c).doOnSuccess(m -> {
+      cache.replace(c, m);
+      if (consumerLagHistoryService != null && m != null) {
+        consumerLagHistoryService.recordClusterLagSnapshots(c.getName(), m.getClusterState());
+      }
+    });
   }
 
   private record LoadQuorumInfoResult(Optional<QuorumInfo> quorumInfo, ControllerType controllerType) {}
