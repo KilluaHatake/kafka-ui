@@ -41,9 +41,56 @@ interface FormProps {
 }
 
 const formatDelta = (delta: number): string => {
-  if (delta > 0) return `+${delta} (skip)`;
-  if (delta < 0) return `${delta} (rewind)`;
-  return '0';
+  if (delta > 0) {
+    return `Skip ${delta} ${delta === 1 ? 'message' : 'messages'} (+${delta})`;
+  }
+  if (delta < 0) {
+    const count = Math.abs(delta);
+    return `Reprocess ${count} ${count === 1 ? 'message' : 'messages'} (${delta})`;
+  }
+  return 'No change (0)';
+};
+
+const summarizePreviewImpact = (preview: OffsetsResetPreview) => {
+  const skipped = preview.partitions.reduce(
+    (sum, p) => sum + (p.deltaMessages > 0 ? p.deltaMessages : 0),
+    0
+  );
+  const reprocessed = preview.partitions.reduce(
+    (sum, p) => sum + (p.deltaMessages < 0 ? Math.abs(p.deltaMessages) : 0),
+    0
+  );
+
+  if (skipped === 0 && reprocessed === 0) {
+    return {
+      headline: '0 messages affected (no offset changes)',
+      explanation:
+        'New offsets already match the current committed offsets — nothing will change.',
+      netDirection: 0,
+    };
+  }
+  if (skipped > 0 && reprocessed === 0) {
+    const unit = skipped === 1 ? 'message' : 'messages';
+    return {
+      headline: `Skipping ${skipped.toLocaleString()} unread ${unit}`,
+      explanation: `Moving offsets forward will skip ${skipped.toLocaleString()} unread ${unit} — consumers will not process them.`,
+      netDirection: 1,
+    };
+  }
+  if (reprocessed > 0 && skipped === 0) {
+    const unit = reprocessed === 1 ? 'message' : 'messages';
+    return {
+      headline: `Reprocessing ${reprocessed.toLocaleString()} ${unit}`,
+      explanation: `Moving offsets backward will reprocess ${reprocessed.toLocaleString()} earlier ${unit} when consumers resume.`,
+      netDirection: -1,
+    };
+  }
+  return {
+    headline: `${skipped.toLocaleString()} skipped, ${reprocessed.toLocaleString()} reprocessed`,
+    explanation:
+      'Some partitions move forward (skip unread messages) and others move backward (reprocess earlier messages).',
+    netDirection: preview.totalDeltaMessages,
+  };
 };
 
 const resetTypeOptions = Object.values(ConsumerGroupOffsetsResetType).map(
@@ -245,63 +292,63 @@ const Form: React.FC<FormProps> = ({ defaultValues, partitions, topics }) => {
           </Button>
         </S.ActionButtons>
 
-        {preview && (
-          <S.PreviewPanel data-testid="offsets-reset-preview">
-            <S.PreviewHeader>
-              <div>
-                <strong>Dry-Run Impact ({preview.topic})</strong> — Group State:{' '}
-                <strong>{preview.groupState}</strong>
-              </div>
-              <div>
-                Total affected messages:{' '}
-                <strong>
-                  {preview.totalMessagesAffected.toLocaleString()}
-                </strong>{' '}
-                (Net delta:{' '}
-                <S.DeltaText $delta={preview.totalDeltaMessages}>
-                  {preview.totalDeltaMessages > 0
-                    ? `+${preview.totalDeltaMessages}`
-                    : preview.totalDeltaMessages}
-                </S.DeltaText>
-                )
-              </div>
-            </S.PreviewHeader>
-            {!preview.canResetDirectly && (
-              <S.WarningBanner>
-                Group is currently in {preview.groupState} state. Stop consumers
-                (EMPTY/DEAD) before applying reset.
-              </S.WarningBanner>
-            )}
-            <Table isFullwidth>
-              <thead>
-                <tr>
-                  <TableHeaderCell title="Partition" />
-                  <TableHeaderCell title="Current Offset" />
-                  <TableHeaderCell title="Target Offset" />
-                  <TableHeaderCell title="Available Range" />
-                  <TableHeaderCell title="Delta (Messages)" />
-                </tr>
-              </thead>
-              <tbody>
-                {preview.partitions.map((row) => (
-                  <tr key={row.partition}>
-                    <td>{row.partition}</td>
-                    <td>{row.currentOffset ?? '—'}</td>
-                    <td>{row.targetOffset}</td>
-                    <td>
-                      {row.earliestOffset} – {row.latestOffset}
-                    </td>
-                    <td>
-                      <S.DeltaText $delta={row.deltaMessages}>
-                        {formatDelta(row.deltaMessages)}
-                      </S.DeltaText>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </S.PreviewPanel>
-        )}
+        {preview &&
+          (() => {
+            const summary = summarizePreviewImpact(preview);
+            return (
+              <S.PreviewPanel data-testid="offsets-reset-preview">
+                <S.PreviewHeader>
+                  <div>
+                    <strong>Dry-Run Impact ({preview.topic})</strong> — Group
+                    State: <strong>{preview.groupState}</strong>
+                    {preview.canResetDirectly
+                      ? ' (Safe to reset — no active consumers)'
+                      : ''}
+                  </div>
+                  <div>
+                    <S.DeltaText $delta={summary.netDirection}>
+                      {summary.headline}
+                    </S.DeltaText>
+                  </div>
+                </S.PreviewHeader>
+                <S.PreviewSummary>{summary.explanation}</S.PreviewSummary>
+                {!preview.canResetDirectly && (
+                  <S.WarningBanner>
+                    Group is currently in {preview.groupState} state. Stop
+                    consumers (EMPTY/DEAD) before applying reset.
+                  </S.WarningBanner>
+                )}
+                <Table isFullwidth>
+                  <thead>
+                    <tr>
+                      <TableHeaderCell title="Partition" />
+                      <TableHeaderCell title="Current Offset" />
+                      <TableHeaderCell title="New Offset" />
+                      <TableHeaderCell title="Partition Range (Min – Max)" />
+                      <TableHeaderCell title="Impact" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.partitions.map((row) => (
+                      <tr key={row.partition}>
+                        <td>{row.partition}</td>
+                        <td>{row.currentOffset ?? 'Uncommitted'}</td>
+                        <td>{row.targetOffset}</td>
+                        <td>
+                          {row.earliestOffset} – {row.latestOffset}
+                        </td>
+                        <td>
+                          <S.DeltaText $delta={row.deltaMessages}>
+                            {formatDelta(row.deltaMessages)}
+                          </S.DeltaText>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </S.PreviewPanel>
+            );
+          })()}
       </StyledForm>
     </FormProvider>
   );

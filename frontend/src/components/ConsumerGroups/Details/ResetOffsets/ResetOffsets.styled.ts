@@ -50,8 +50,14 @@ export const PreviewHeader = styled.div`
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   font-size: 13px;
+`;
+
+export const PreviewSummary = styled.p`
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: ${({ theme }) => theme.table.th.color.normal};
 `;
 
 export const WarningBanner = styled.div`
