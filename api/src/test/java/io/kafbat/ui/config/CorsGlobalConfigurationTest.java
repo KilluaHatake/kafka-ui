@@ -14,49 +14,63 @@ class CorsGlobalConfigurationTest {
 
   @Test
   void permitsSameOriginHost() {
-    new CorsGlobalConfiguration("");
+    CorsGlobalConfiguration config = new CorsGlobalConfiguration("");
     MockServerHttpRequest req = MockServerHttpRequest.get("http://ec2-internal:8080/api/clusters")
         .header("Origin", "http://ec2-internal:8080")
         .header("Host", "ec2-internal:8080")
         .build();
 
-    assertThat(CorsGlobalConfiguration.isOriginAllowed("http://ec2-internal:8080", req)).isTrue();
+    assertThat(config.isOriginAllowed("http://ec2-internal:8080", req)).isTrue();
 
     HttpHeaders headers = new HttpHeaders();
-    CorsGlobalConfiguration.fillCorsHeader(headers, req);
+    config.fillCorsHeader(headers, req);
     assertThat(headers.getFirst("Access-Control-Allow-Origin")).isEqualTo("http://ec2-internal:8080");
     assertThat(headers.getFirst("Access-Control-Allow-Credentials")).isEqualTo("true");
+    assertThat(headers.getValuesAsList(HttpHeaders.VARY)).contains(HttpHeaders.ORIGIN);
   }
 
   @Test
   void permitsConfiguredAllowedOrigins() {
-    new CorsGlobalConfiguration("https://app.company.internal, http://localhost:3000");
+    CorsGlobalConfiguration config =
+        new CorsGlobalConfiguration("https://app.company.internal, http://localhost:3000");
     MockServerHttpRequest req = MockServerHttpRequest.get("http://ec2-internal:8080/api/clusters")
         .header("Origin", "https://app.company.internal")
         .build();
 
-    assertThat(CorsGlobalConfiguration.isOriginAllowed("https://app.company.internal", req)).isTrue();
-    assertThat(CorsGlobalConfiguration.isOriginAllowed("http://localhost:3000", req)).isTrue();
+    assertThat(config.isOriginAllowed("https://app.company.internal", req)).isTrue();
+    assertThat(config.isOriginAllowed("http://localhost:3000", req)).isTrue();
 
     HttpHeaders headers = new HttpHeaders();
-    CorsGlobalConfiguration.fillCorsHeader(headers, req);
+    config.fillCorsHeader(headers, req);
     assertThat(headers.getFirst("Access-Control-Allow-Origin")).isEqualTo("https://app.company.internal");
   }
 
   @Test
   void rejectsUntrustedExternalOrigin() {
-    new CorsGlobalConfiguration("https://trusted.corp");
+    CorsGlobalConfiguration config = new CorsGlobalConfiguration("https://trusted.corp");
     MockServerHttpRequest req = MockServerHttpRequest.get("http://ec2-internal:8080/api/clusters")
         .header("Origin", "https://evil-attacker.com")
         .header("Host", "ec2-internal:8080")
         .build();
 
-    assertThat(CorsGlobalConfiguration.isOriginAllowed("https://evil-attacker.com", req)).isFalse();
+    assertThat(config.isOriginAllowed("https://evil-attacker.com", req)).isFalse();
 
     HttpHeaders headers = new HttpHeaders();
-    CorsGlobalConfiguration.fillCorsHeader(headers, req);
+    config.fillCorsHeader(headers, req);
     assertThat(headers.containsHeader("Access-Control-Allow-Origin")).isFalse();
     assertThat(headers.containsHeader("Access-Control-Allow-Credentials")).isFalse();
+  }
+
+  @Test
+  void instancesDoNotShareAllowedOriginsState() {
+    CorsGlobalConfiguration permissive = new CorsGlobalConfiguration("https://trusted.corp");
+    CorsGlobalConfiguration restrictive = new CorsGlobalConfiguration("");
+    MockServerHttpRequest req = MockServerHttpRequest.get("http://ec2-internal:8080/api/clusters")
+        .header("Origin", "https://trusted.corp")
+        .build();
+
+    assertThat(permissive.isOriginAllowed("https://trusted.corp", req)).isTrue();
+    assertThat(restrictive.isOriginAllowed("https://trusted.corp", req)).isFalse();
   }
 
   @Test

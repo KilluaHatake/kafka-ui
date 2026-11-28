@@ -20,17 +20,17 @@ import reactor.core.publisher.Mono;
 @Configuration
 public class CorsGlobalConfiguration {
 
-  private static List<String> allowedOrigins = List.of();
+  private final List<String> allowedOrigins;
 
   public CorsGlobalConfiguration(
       @Value("${web.cors.allowed-origins:}") String allowedOriginsConfig) {
     if (StringUtils.hasText(allowedOriginsConfig)) {
-      allowedOrigins = Arrays.stream(allowedOriginsConfig.split(","))
+      this.allowedOrigins = Arrays.stream(allowedOriginsConfig.split(","))
           .map(String::trim)
           .filter(StringUtils::hasText)
           .toList();
     } else {
-      allowedOrigins = List.of();
+      this.allowedOrigins = List.of();
     }
   }
 
@@ -61,7 +61,7 @@ public class CorsGlobalConfiguration {
     };
   }
 
-  public static void fillCorsHeader(HttpHeaders responseHeaders, ServerHttpRequest request) {
+  public void fillCorsHeader(HttpHeaders responseHeaders, ServerHttpRequest request) {
     String origin = request.getHeaders().getOrigin();
     if (origin == null || origin.isBlank() || !isOriginAllowed(origin, request)) {
       return;
@@ -71,9 +71,10 @@ public class CorsGlobalConfiguration {
     responseHeaders.set("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS");
     responseHeaders.set("Access-Control-Max-Age", "3600");
     responseHeaders.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
+    responseHeaders.add(HttpHeaders.VARY, HttpHeaders.ORIGIN);
   }
 
-  public static boolean isOriginAllowed(String origin, ServerHttpRequest request) {
+  public boolean isOriginAllowed(String origin, ServerHttpRequest request) {
     if (origin == null || origin.isBlank()) {
       return true;
     }

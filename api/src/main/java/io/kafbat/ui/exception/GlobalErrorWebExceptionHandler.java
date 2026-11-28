@@ -38,6 +38,8 @@ import reactor.core.publisher.Mono;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class GlobalErrorWebExceptionHandler extends AbstractErrorWebExceptionHandler {
 
+  private final CorsGlobalConfiguration corsGlobalConfiguration;
+
   @Value("${http.error.excludeStackTraces:true}")
   private boolean excludeStackTraces;
 
@@ -46,6 +48,8 @@ public class GlobalErrorWebExceptionHandler extends AbstractErrorWebExceptionHan
                                         ServerCodecConfigurer codecConfigurer) {
     super(errorAttributes, new WebProperties.Resources(), applicationContext);
     this.setMessageWriters(codecConfigurer.getWriters());
+    this.corsGlobalConfiguration = applicationContext.getBeanProvider(CorsGlobalConfiguration.class)
+        .getIfAvailable(() -> new CorsGlobalConfiguration(""));
   }
 
   @Override
@@ -164,7 +168,7 @@ public class GlobalErrorWebExceptionHandler extends AbstractErrorWebExceptionHan
   }
 
   private Consumer<HttpHeaders> headers(ServerRequest request) {
-    return (HttpHeaders headers) -> CorsGlobalConfiguration.fillCorsHeader(headers, request.exchange().getRequest());
+    return (HttpHeaders headers) -> corsGlobalConfiguration.fillCorsHeader(headers, request.exchange().getRequest());
   }
 
   private BigDecimal currentTimestamp() {
