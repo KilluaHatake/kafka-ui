@@ -15,12 +15,16 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.aop.framework.AopProxyUtils;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.context.ApplicationContextInitializer;
@@ -33,6 +37,7 @@ import org.springframework.stereotype.Component;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.introspector.BeanAccess;
+import org.yaml.snakeyaml.introspector.Property;
 import org.yaml.snakeyaml.introspector.PropertyUtils;
 import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
@@ -91,10 +96,21 @@ public class DynamicConfigOperations {
 
   public PropertiesStructure getCurrentProperties() {
     checkIfDynamicConfigEnabled();
-    ClustersProperties kafkaProps = getNullableBean(ClustersProperties.class);
+    ClustersProperties rawKafkaProps = getNullableBean(ClustersProperties.class);
+    ClustersProperties kafkaProps = null;
+    if (rawKafkaProps != null) {
+      kafkaProps = new ClustersProperties();
+      BeanUtils.copyProperties(rawKafkaProps, kafkaProps);
+    }
     ApprovalProperties approvalProps = getNullableBean(ApprovalProperties.class);
     if (kafkaProps != null && kafkaProps.getApproval() == null && approvalProps != null) {
       kafkaProps.setApproval(approvalProps);
+    }
+    WebclientProperties rawWebclientProps = getNullableBean(WebclientProperties.class);
+    WebclientProperties webclientProps = null;
+    if (rawWebclientProps != null) {
+      webclientProps = new WebclientProperties();
+      BeanUtils.copyProperties(rawWebclientProps, webclientProps);
     }
     return PropertiesStructure.builder()
         .kafka(kafkaProps)
@@ -104,14 +120,17 @@ public class DynamicConfigOperations {
                 .type(ctx.getEnvironment().getProperty("auth.type"))
                 .oauth2(getNullableBean(OAuthProperties.class))
                 .build())
-        .webclient(getNullableBean(WebclientProperties.class))
+        .webclient(webclientProps)
         .build();
   }
 
   @Nullable
+  @SuppressWarnings("unchecked")
   private <T> T getNullableBean(Class<T> clazz) {
     try {
-      return ctx.getBean(clazz);
+      T bean = ctx.getBean(clazz);
+      Object target = AopProxyUtils.getSingletonTarget(bean);
+      return clazz.isInstance(target) ? (T) target : bean;
     } catch (NoSuchBeanDefinitionException nsbde) {
       return null;
     }
@@ -191,7 +210,14 @@ public class DynamicConfigOperations {
 
   private String serializeToYaml(PropertiesStructure props) {
     Representer representer = new YamlNullSkipRepresenter(new DumperOptions());
-    var propertyUtils = new PropertyUtils();
+    var propertyUtils = new PropertyUtils() {
+      @Override
+      protected Map<String, Property> getPropertiesMap(Class<?> type, BeanAccess beanAccess) {
+        Map<String, Property> propsMap = new LinkedHashMap<>(super.getPropertiesMap(type, beanAccess));
+        propsMap.keySet().removeIf(name -> name.startsWith("CGLIB$") || name.startsWith("$$"));
+        return propsMap;
+      }
+    };
     propertyUtils.setBeanAccess(BeanAccess.FIELD);
     representer.setPropertyUtils(propertyUtils);
     representer.addClassTag(PropertiesStructure.class, Tag.MAP); //to avoid adding class tag

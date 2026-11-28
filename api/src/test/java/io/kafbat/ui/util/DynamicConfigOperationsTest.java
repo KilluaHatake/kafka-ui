@@ -11,7 +11,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.kafbat.ui.config.ApprovalProperties;
 import io.kafbat.ui.config.ClustersProperties;
+import io.kafbat.ui.config.WebclientProperties;
 import jakarta.annotation.Nullable;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
@@ -139,6 +142,42 @@ class DynamicConfigOperationsTest {
 
     assertThat(uploaded.getParent()).isEqualTo(tmpDir);
     assertThat(uploaded.getFileName().toString()).startsWith("evil.yaml-");
+  }
+
+  @Test
+  void persistUnwrapsSpringProxiedConfigurationBeans() throws Exception {
+    Path propsFilePath = tmpDir.resolve("dynamic_config.yaml");
+    mockEnvWithVars(Map.of(
+        DYNAMIC_CONFIG_ENABLED_ENV_PROPERTY, "true",
+        DYNAMIC_CONFIG_PATH_ENV_PROPERTY, propsFilePath.toString()
+    ));
+
+    ClustersProperties targetKafka = new ClustersProperties();
+    var cluster = new ClustersProperties.Cluster();
+    cluster.setName("local-cluster");
+    cluster.setBootstrapServers("kafka-1:9092");
+    targetKafka.setClusters(List.of(cluster));
+
+    ProxyFactory kafkaProxyFactory = new ProxyFactory(targetKafka);
+    kafkaProxyFactory.setProxyTargetClass(true);
+    ClustersProperties proxiedKafka = (ClustersProperties) kafkaProxyFactory.getProxy();
+
+    ApprovalProperties approvalProps = new ApprovalProperties();
+    approvalProps.setApproverRoles(List.of("Architect", "Admin", "QA"));
+
+    when(ctxMock.getBean(ClustersProperties.class)).thenReturn(proxiedKafka);
+    when(ctxMock.getBean(ApprovalProperties.class)).thenReturn(approvalProps);
+    when(ctxMock.getBean(WebclientProperties.class)).thenReturn(new WebclientProperties());
+
+    ops.persist(ops.getCurrentProperties());
+
+    String yaml = Files.readString(propsFilePath);
+    assertThat(yaml).doesNotContain("CGLIB").doesNotContain("!!io.kafbat");
+    assertThat(yaml).contains("__kui-approval-requests");
+    assertThat(ops.loadDynamicPropertySource())
+        .get()
+        .extracting(ps -> ps.getProperty("kafka.approval.approverRoles[2]"))
+        .isEqualTo("QA");
   }
 
   private void mockEnvWithVars(Map<String, Object> envVars) {
