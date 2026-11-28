@@ -41,6 +41,7 @@ const ApprovalSettingsModal: React.FC<Props> = ({
     requireBrokerConfigUpdates: true,
     requireConsumerGroupDelete: true,
     requireConnectorResetOffsets: true,
+    requireDlqReplay: false,
     approverRoles: ['Architect', 'Admin'],
     directApplyRoles: ['Architect', 'Admin'],
   });
@@ -221,6 +222,26 @@ const ApprovalSettingsModal: React.FC<Props> = ({
             </S.SettingCheckboxLabel>
             <S.SettingDescription>
               When enabled, resetting connector offsets requires architect
+              approval.
+            </S.SettingDescription>
+          </div>
+
+          <div>
+            <S.SettingCheckboxLabel>
+              <input
+                type="checkbox"
+                checked={Boolean(formState.requireDlqReplay)}
+                onChange={(e) =>
+                  setFormState((prev) => ({
+                    ...prev,
+                    requireDlqReplay: e.target.checked,
+                  }))
+                }
+              />
+              Require approval for DLQ Message Replay
+            </S.SettingCheckboxLabel>
+            <S.SettingDescription>
+              When enabled, replaying DLQ messages to another topic requires
               approval.
             </S.SettingDescription>
           </div>

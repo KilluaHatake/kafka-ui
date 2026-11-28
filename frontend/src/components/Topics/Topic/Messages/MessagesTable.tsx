@@ -13,6 +13,7 @@ import { useLocalStorage } from 'lib/hooks/useLocalStorage';
 
 import Message, { PreviewFilter } from './Message';
 import PreviewModal from './PreviewModal';
+import ReplayModal from './ReplayModal';
 
 export interface MessagesTableProps {
   messages: TopicMessage[];
@@ -36,7 +37,14 @@ const MessagesTable: React.FC<MessagesTableProps> = ({
   const [contentFilters, setContentFilters] = useState<PreviewFilter[]>([]);
   const nextCursor = useMessageFiltersStore((state) => state.nextCursor);
   const isLive = useIsLiveMode();
-  const { topicName } = useAppParams<RouteParamsClusterTopic>();
+  const { clusterName = '', topicName } =
+    useAppParams<RouteParamsClusterTopic>();
+  const [selectedMap, setSelectedMap] = useState<Record<string, TopicMessage>>(
+    {}
+  );
+  const [replayMessages, setReplayMessages] = useState<TopicMessage[] | null>(
+    null
+  );
   const [messagesPreview, setMessagesPreview] =
     useLocalStorage<MessagePreviewProps>('message-preview', {
       [topicName]: {
@@ -75,14 +83,68 @@ const MessagesTable: React.FC<MessagesTableProps> = ({
     [previewFor, messagesPreview, topicName]
   );
 
+  const selectedList = Object.values(selectedMap);
+
+  const toggleSelectMessage = useCallback((msg: TopicMessage) => {
+    const msgKey = `${msg.partition}:${msg.offset}`;
+    setSelectedMap((prev) => {
+      const next = { ...prev };
+      if (next[msgKey]) {
+        delete next[msgKey];
+      } else {
+        next[msgKey] = msg;
+      }
+      return next;
+    });
+  }, []);
+
   return (
     <div style={{ position: 'relative' }}>
+      {replayMessages && replayMessages.length > 0 && (
+        <ReplayModal
+          clusterName={clusterName}
+          sourceTopic={topicName}
+          messages={replayMessages}
+          onClose={() => {
+            setReplayMessages(null);
+            setSelectedMap({});
+          }}
+        />
+      )}
       {previewFor !== null && (
         <PreviewModal
           values={previewFor === 'key' ? keyFilters : contentFilters}
           toggleIsOpen={() => setPreviewFor(null)}
           setFilters={setFilters}
         />
+      )}
+      {selectedList.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '8px 12px',
+          }}
+        >
+          <span style={{ fontSize: '13px' }}>
+            {selectedList.length} message(s) selected
+          </span>
+          <Button
+            buttonType="primary"
+            buttonSize="S"
+            onClick={() => setReplayMessages(selectedList)}
+          >
+            Replay Selected ({selectedList.length})
+          </Button>
+          <Button
+            buttonType="secondary"
+            buttonSize="S"
+            onClick={() => setSelectedMap({})}
+          >
+            Clear
+          </Button>
+        </div>
       )}
       <Table isFullwidth>
         <thead>
@@ -111,19 +173,25 @@ const MessagesTable: React.FC<MessagesTableProps> = ({
           </tr>
         </thead>
         <tbody>
-          {messages.map((message: TopicMessage) => (
-            <Message
-              key={[
-                message.offset,
-                message.timestamp,
-                message.key,
-                message.partition,
-              ].join('-')}
-              message={message}
-              keyFilters={keyFilters}
-              contentFilters={contentFilters}
-            />
-          ))}
+          {messages.map((message: TopicMessage) => {
+            const msgKey = `${message.partition}:${message.offset}`;
+            return (
+              <Message
+                key={[
+                  message.offset,
+                  message.timestamp,
+                  message.key,
+                  message.partition,
+                ].join('-')}
+                message={message}
+                keyFilters={keyFilters}
+                contentFilters={contentFilters}
+                selected={Boolean(selectedMap[msgKey])}
+                onToggleSelect={toggleSelectMessage}
+                onReplay={(msg) => setReplayMessages([msg])}
+              />
+            );
+          })}
           {isFetching && !messages.length && (
             <tr>
               <td colSpan={10}>

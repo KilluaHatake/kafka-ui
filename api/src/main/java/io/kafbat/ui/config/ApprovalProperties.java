@@ -43,6 +43,8 @@ public class ApprovalProperties {
   private boolean requireConsumerGroupDelete = false;
   @Builder.Default
   private boolean requireConnectorResetOffsets = false;
+  @Builder.Default
+  private boolean requireDlqReplay = false;
 
   @Builder.Default
   private List<String> directApplyRoles = new ArrayList<>(List.of("Architect", "Admin"));

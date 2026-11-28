@@ -26,6 +26,7 @@ import io.kafbat.ui.service.KafkaConfigSanitizer;
 import io.kafbat.ui.service.KafkaConnectService;
 import io.kafbat.ui.service.MessagesService;
 import io.kafbat.ui.service.ReactiveAdminClient;
+import io.kafbat.ui.service.TopicReplayService;
 import io.kafbat.ui.service.TopicsService;
 import io.kafbat.ui.service.audit.AuditService;
 import io.kafbat.ui.service.rbac.AccessControlService;
@@ -51,6 +52,7 @@ import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -60,6 +62,7 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.config.TopicConfig;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -85,6 +88,9 @@ public class ApprovalService implements Closeable {
   private final ConsumerGroupService consumerGroupService;
   private final AccessControlService accessControlService;
   private final KafkaConfigSanitizer kafkaConfigSanitizer;
+
+  @Setter(onMethod_ = @Autowired(required = false))
+  private TopicReplayService topicReplayService;
 
   // In-memory cache: clusterName -> (requestId -> ApprovalRequest)
   private final Map<String, Map<String, ApprovalRequest>> requestsCache = new ConcurrentHashMap<>();
@@ -187,6 +193,7 @@ public class ApprovalService implements Closeable {
       case BROKER_CONFIG_UPDATE -> props.isRequireBrokerConfigUpdates();
       case CONSUMER_GROUP_DELETE -> props.isRequireConsumerGroupDelete();
       case CONNECTOR_RESET_OFFSETS -> props.isRequireConnectorResetOffsets();
+      case DLQ_REPLAY -> props.isRequireDlqReplay();
     };
 
     if (!gated) {
@@ -549,6 +556,9 @@ public class ApprovalService implements Closeable {
       case CONNECTOR_RESET_OFFSETS -> kafkaConnectService.resetConnectorOffsets(
           cluster, request.getConnectName(), request.getTargetName()
       );
+      case DLQ_REPLAY -> topicReplayService != null
+          ? topicReplayService.executeApprovedReplay(cluster, request.getMetadata())
+          : Mono.error(new ValidationException("TopicReplayService is not configured"));
     };
   }
 

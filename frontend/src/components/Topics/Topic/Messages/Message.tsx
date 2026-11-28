@@ -28,9 +28,31 @@ export interface Props {
   keyFilters: PreviewFilter[];
   contentFilters: PreviewFilter[];
   message: TopicMessage;
+  selected?: boolean;
+  onToggleSelect?: (message: TopicMessage) => void;
+  onReplay?: (message: TopicMessage) => void;
 }
 
-const Message: React.FC<Props> = ({ message, keyFilters, contentFilters }) => {
+const getDlqErrorReason = (
+  headers?: Record<string, string | undefined>
+): string | null => {
+  if (!headers) return null;
+  const reason =
+    headers['__connect.errors.exception.message'] ||
+    headers['x-exception-message'] ||
+    headers['dlq-exception-message'] ||
+    headers['x-dlq-reason'];
+  return reason || null;
+};
+
+const Message: React.FC<Props> = ({
+  message,
+  keyFilters,
+  contentFilters,
+  selected = false,
+  onToggleSelect,
+  onReplay,
+}) => {
   const { currentTimezone } = useTimezone();
   const { topicName } = useAppParams<RouteParamsClusterTopic>();
   const { openSidebarWithMessage } = useTopicActions();
@@ -108,6 +130,7 @@ const Message: React.FC<Props> = ({ message, keyFilters, contentFilters }) => {
     timezone: currentTimezone.value,
     withMilliseconds: true,
   });
+  const dlqReason = getDlqErrorReason(headers);
 
   return (
     <>
@@ -117,9 +140,20 @@ const Message: React.FC<Props> = ({ message, keyFilters, contentFilters }) => {
         onClick={toggleIsOpen}
       >
         <td>
-          <IconButtonWrapper aria-hidden>
-            <MessageToggleIcon isOpen={isOpen} />
-          </IconButtonWrapper>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {onToggleSelect && (
+              <input
+                type="checkbox"
+                aria-label={`Select message ${partition}-${offset}`}
+                checked={selected}
+                onChange={() => onToggleSelect(message)}
+                onClick={(e) => e.stopPropagation()}
+              />
+            )}
+            <IconButtonWrapper aria-hidden>
+              <MessageToggleIcon isOpen={isOpen} />
+            </IconButtonWrapper>
+          </div>
         </td>
         <td>{offset}</td>
         <td>{partition}</td>
@@ -145,6 +179,13 @@ const Message: React.FC<Props> = ({ message, keyFilters, contentFilters }) => {
           <S.Metadata>
             <S.MetadataValue>
               <Ellipsis text={renderFilteredJson(value, contentFilters)}>
+                {dlqReason && (
+                  <Tooltip
+                    value={<WarningRedIcon />}
+                    content={`DLQ Error: ${dlqReason}`}
+                    placement="left"
+                  />
+                )}
                 {valueSerde === 'Fallback' && (
                   <Tooltip
                     value={<WarningRedIcon />}
@@ -181,6 +222,16 @@ const Message: React.FC<Props> = ({ message, keyFilters, contentFilters }) => {
               >
                 Reproduce message
               </ActionDropdownItem>
+              {onReplay && (
+                <DropdownItem
+                  aria-label="Replay message"
+                  onClick={() => {
+                    onReplay(message);
+                  }}
+                >
+                  Replay message
+                </DropdownItem>
+              )}
             </Dropdown>
           </div>
         </td>

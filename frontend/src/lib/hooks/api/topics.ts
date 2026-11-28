@@ -27,6 +27,7 @@ import {
   ListTopicAclsRequest,
   KafkaAcl,
 } from 'generated-sources';
+import { BASE_PARAMS } from 'lib/constants';
 import {
   apiFetch,
   ServerResponse,
@@ -34,6 +35,7 @@ import {
   showSuccessAlert,
 } from 'lib/errorHandling';
 import {
+  ApprovalQueuedResponse,
   isApprovalResponse,
   unwrapApprovalOrValue,
 } from 'lib/hooks/api/approvals';
@@ -390,6 +392,96 @@ export function useCancelTopicAnalysis(props: GetTopicDetailsRequest) {
         message: `Topic analysis canceled`,
       });
       client.invalidateQueries({ queryKey: topicKeys.statistics(props) });
+    },
+  });
+}
+
+export interface TopicReplayRequest {
+  targetTopic: string;
+  items: Array<{ partition: number; offset: number }>;
+  dryRun: boolean;
+  stripDlqHeaders: boolean;
+  overrideValue?: string;
+  targetPartition?: number;
+}
+
+export interface ReplayItemResult {
+  sourcePartition: number;
+  sourceOffset: number;
+  found: boolean;
+  targetPartition?: number;
+  targetOffset?: number;
+  strippedHeadersCount: number;
+  remainingHeadersCount: number;
+  previewKey?: string;
+  previewValue?: string;
+  error?: string;
+}
+
+export interface TopicReplayResponse {
+  dryRun: boolean;
+  sourceTopic: string;
+  targetTopic: string;
+  requestedCount: number;
+  foundCount: number;
+  missingCount: number;
+  replayedCount: number;
+  failedCount: number;
+  items: ReplayItemResult[];
+}
+
+export function useReplayTopicMessagesMutation({
+  clusterName,
+  topicName,
+}: GetTopicDetailsRequest) {
+  const client = useQueryClient();
+  const baseUrl = BASE_PARAMS.basePath || '';
+  return useMutation<
+    TopicReplayResponse | ApprovalQueuedResponse,
+    ServerResponse,
+    TopicReplayRequest
+  >({
+    mutationFn: async (payload: TopicReplayRequest) => {
+      const url = `${baseUrl}/api/clusters/${encodeURIComponent(
+        clusterName
+      )}/topics/${encodeURIComponent(topicName)}/replay`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 202) {
+        const body = (await res
+          .json()
+          .catch(() => ({}))) as Partial<ApprovalQueuedResponse>;
+        return {
+          status: 202,
+          code: body.code ?? 4022,
+          message: body.message ?? 'Submitted for approval',
+          approvalId: body.approvalId ?? body.approval_id,
+        } satisfies ApprovalQueuedResponse;
+      }
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as {
+          message?: string;
+        };
+        throw {
+          status: res.status,
+          statusText: res.statusText,
+          url: res.url,
+          message: errBody.message || `Replay failed: ${res.statusText}`,
+        } satisfies ServerResponse;
+      }
+      return (await res.json()) as TopicReplayResponse;
+    },
+    onSuccess: (res) => {
+      if (!isApprovalResponse(res) && 'dryRun' in res && !res.dryRun) {
+        showSuccessAlert({
+          message: `Replayed ${res.replayedCount} message(s) to ${res.targetTopic}`,
+        });
+        client.invalidateQueries({ queryKey: topicKeys.all(clusterName) });
+      }
     },
   });
 }

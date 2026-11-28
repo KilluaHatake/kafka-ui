@@ -19,7 +19,8 @@ export type ApprovalTargetType =
   | 'CONNECTOR_ACTION'
   | 'BROKER_CONFIG_UPDATE'
   | 'CONSUMER_GROUP_DELETE'
-  | 'CONNECTOR_RESET_OFFSETS';
+  | 'CONNECTOR_RESET_OFFSETS'
+  | 'DLQ_REPLAY';
 
 export interface ApprovalRequest {
   id: string;
@@ -51,6 +52,7 @@ export interface ApprovalProperties {
   requireBrokerConfigUpdates: boolean;
   requireConsumerGroupDelete: boolean;
   requireConnectorResetOffsets: boolean;
+  requireDlqReplay?: boolean;
   approverRoles: string[];
   directApplyRoles: string[];
 }

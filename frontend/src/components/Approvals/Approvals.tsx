@@ -38,6 +38,8 @@ const formatType = (type: ApprovalTargetType): string => {
       return 'Delete Consumer Group';
     case 'CONNECTOR_RESET_OFFSETS':
       return 'Reset Connector Offsets';
+    case 'DLQ_REPLAY':
+      return 'DLQ Replay';
     default:
       return type;
   }

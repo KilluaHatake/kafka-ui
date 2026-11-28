@@ -25,6 +25,7 @@ public class ApprovalSettingsDto {
   private boolean requireBrokerConfigUpdates;
   private boolean requireConsumerGroupDelete;
   private boolean requireConnectorResetOffsets;
+  private boolean requireDlqReplay;
   private List<String> directApplyRoles;
   private List<String> approverRoles;
 
@@ -43,6 +44,7 @@ public class ApprovalSettingsDto {
         .requireBrokerConfigUpdates(props.isRequireBrokerConfigUpdates())
         .requireConsumerGroupDelete(props.isRequireConsumerGroupDelete())
         .requireConnectorResetOffsets(props.isRequireConnectorResetOffsets())
+        .requireDlqReplay(props.isRequireDlqReplay())
         .directApplyRoles(props.getDirectApplyRoles())
         .approverRoles(props.getApproverRoles())
         .build();
@@ -68,6 +70,7 @@ public class ApprovalSettingsDto {
     props.setRequireBrokerConfigUpdates(this.isRequireBrokerConfigUpdates());
     props.setRequireConsumerGroupDelete(this.isRequireConsumerGroupDelete());
     props.setRequireConnectorResetOffsets(this.isRequireConnectorResetOffsets());
+    props.setRequireDlqReplay(this.isRequireDlqReplay());
     if (this.getDirectApplyRoles() != null) {
       props.setDirectApplyRoles(this.getDirectApplyRoles());
     }
