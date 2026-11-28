@@ -10,7 +10,11 @@ import {
 } from 'lib/hooks/api/appConfig';
 import { ClusterConfigFormValues } from 'widgets/ClusterConfigForm/types';
 import { transformFormDataToPayload } from 'widgets/ClusterConfigForm/utils/transformFormDataToPayload';
-import { showAlert, showSuccessAlert } from 'lib/errorHandling';
+import {
+  showAlert,
+  showServerError,
+  showSuccessAlert,
+} from 'lib/errorHandling';
 import { getIsValidConfig } from 'widgets/ClusterConfigForm/utils/getIsValidConfig';
 import * as S from 'widgets/ClusterConfigForm/ClusterConfigForm.styled';
 import { useNavigate } from 'react-router-dom';
@@ -75,12 +79,8 @@ const ClusterConfigForm: React.FC<ClusterConfigFormProps> = ({
         try {
           await deleteCluster.mutateAsync(config);
           navigate('/');
-        } catch {
-          showAlert('error', {
-            id: 'app-config-update-error',
-            title: 'Error updating application config',
-            message: 'There was an error updating the application config',
-          });
+        } catch (err: unknown) {
+          showServerError(err);
         }
       }
     });
@@ -90,12 +90,8 @@ const ClusterConfigForm: React.FC<ClusterConfigFormProps> = ({
     try {
       await update.mutateAsync(config);
       navigate('/');
-    } catch {
-      showAlert('error', {
-        id: 'app-config-update-error',
-        title: 'Error updating application config',
-        message: 'There was an error updating the application config',
-      });
+    } catch (err: unknown) {
+      showServerError(err);
     }
   };
 

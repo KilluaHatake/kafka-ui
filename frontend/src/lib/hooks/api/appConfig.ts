@@ -73,7 +73,25 @@ function aggregateClusters(
   }
 
   if (!deleteCluster) {
-    return existingClusters.map((c) => (c.name === initialName ? cluster : c));
+    return existingClusters.map((c) => {
+      if (c.name !== initialName) {
+        return c;
+      }
+      return {
+        ...cluster,
+        ...(c.approval ? { approval: c.approval } : {}),
+        ...(c.audit ? { audit: c.audit } : {}),
+        ...(c.consumerProperties
+          ? { consumerProperties: c.consumerProperties }
+          : {}),
+        ...(c.producerProperties
+          ? { producerProperties: c.producerProperties }
+          : {}),
+        ...(c.pollingThrottleRate !== undefined
+          ? { pollingThrottleRate: c.pollingThrottleRate }
+          : {}),
+      };
+    });
   }
 
   return existingClusters.filter((c) => c.name !== initialName);
@@ -102,7 +120,10 @@ export function useUpdateAppConfig({
         ...existingConfig,
         properties: {
           ...existingConfig.properties,
-          kafka: { clusters },
+          kafka: {
+            ...existingConfig.properties?.kafka,
+            clusters,
+          },
         },
       };
       return appConfig.restartWithConfig({ restartRequest: { config } });
