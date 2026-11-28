@@ -2,6 +2,7 @@ import React from 'react';
 import Alert from 'components/common/Alert/Alert';
 import toast, { ToastType } from 'react-hot-toast';
 import { ErrorResponse } from 'generated-sources';
+import { BASE_PARAMS } from 'lib/constants';
 
 export interface ServerResponse {
   status?: number;
@@ -154,3 +155,54 @@ export const showServerError = async (
     });
   }
 };
+
+export interface JsonRequestOptions extends RequestInit {
+  acceptApproval202?: boolean;
+}
+
+export async function fetchJson<T>(
+  path: string,
+  options: JsonRequestOptions = {},
+  fallbackPrefix = 'Request failed'
+): Promise<T> {
+  const { acceptApproval202, headers, ...fetchOptions } = options;
+  const baseUrl = BASE_PARAMS.basePath || '';
+  const url = path.startsWith('http') ? path : `${baseUrl}${path}`;
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...fetchOptions,
+    headers: {
+      ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+  });
+
+  if (acceptApproval202 && res.status === 202) {
+    const body = (await res.json().catch(() => ({}))) as {
+      code?: number;
+      message?: string;
+      approvalId?: string;
+      approval_id?: string;
+    };
+    return {
+      status: 202,
+      code: body.code ?? 4022,
+      message: body.message ?? 'Submitted for approval',
+      approvalId: body.approvalId ?? body.approval_id,
+    } as T;
+  }
+
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as {
+      message?: string;
+    };
+    throw {
+      status: res.status,
+      statusText: res.statusText,
+      url: res.url,
+      message: errBody.message || `${fallbackPrefix}: ${res.statusText}`,
+    } satisfies ServerResponse;
+  }
+
+  return (await res.json()) as T;
+}

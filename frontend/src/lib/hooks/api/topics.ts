@@ -27,9 +27,9 @@ import {
   ListTopicAclsRequest,
   KafkaAcl,
 } from 'generated-sources';
-import { BASE_PARAMS } from 'lib/constants';
 import {
   apiFetch,
+  fetchJson,
   ServerResponse,
   showServerError,
   showSuccessAlert,
@@ -435,46 +435,23 @@ export function useReplayTopicMessagesMutation({
   topicName,
 }: GetTopicDetailsRequest) {
   const client = useQueryClient();
-  const baseUrl = BASE_PARAMS.basePath || '';
   return useMutation<
     TopicReplayResponse | ApprovalQueuedResponse,
     ServerResponse,
     TopicReplayRequest
   >({
-    mutationFn: async (payload: TopicReplayRequest) => {
-      const url = `${baseUrl}/api/clusters/${encodeURIComponent(
-        clusterName
-      )}/topics/${encodeURIComponent(topicName)}/replay`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(payload),
-      });
-      if (res.status === 202) {
-        const body = (await res
-          .json()
-          .catch(() => ({}))) as Partial<ApprovalQueuedResponse>;
-        return {
-          status: 202,
-          code: body.code ?? 4022,
-          message: body.message ?? 'Submitted for approval',
-          approvalId: body.approvalId ?? body.approval_id,
-        } satisfies ApprovalQueuedResponse;
-      }
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as {
-          message?: string;
-        };
-        throw {
-          status: res.status,
-          statusText: res.statusText,
-          url: res.url,
-          message: errBody.message || `Replay failed: ${res.statusText}`,
-        } satisfies ServerResponse;
-      }
-      return (await res.json()) as TopicReplayResponse;
-    },
+    mutationFn: (payload: TopicReplayRequest) =>
+      fetchJson<TopicReplayResponse | ApprovalQueuedResponse>(
+        `/api/clusters/${encodeURIComponent(
+          clusterName
+        )}/topics/${encodeURIComponent(topicName)}/replay`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+          acceptApproval202: true,
+        },
+        'Replay failed'
+      ),
     onSuccess: (res) => {
       if (!isApprovalResponse(res) && 'dryRun' in res && !res.dryRun) {
         showSuccessAlert({

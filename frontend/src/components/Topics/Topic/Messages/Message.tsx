@@ -223,14 +223,19 @@ const Message: React.FC<Props> = ({
                 Reproduce message
               </ActionDropdownItem>
               {onReplay && (
-                <DropdownItem
+                <ActionDropdownItem
                   aria-label="Replay message"
                   onClick={() => {
                     onReplay(message);
                   }}
+                  permission={{
+                    resource: ResourceType.TOPIC,
+                    action: Action.MESSAGES_PRODUCE,
+                    value: topicName,
+                  }}
                 >
                   Replay message
-                </DropdownItem>
+                </ActionDropdownItem>
               )}
             </Dropdown>
           </div>

@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { BASE_PARAMS } from 'lib/constants';
-import { ServerResponse } from 'lib/errorHandling';
+import { fetchJson, ServerResponse } from 'lib/errorHandling';
 
 export type TopologyNodeType =
   | 'TOPIC'
@@ -50,8 +49,6 @@ export function useClusterTopology({
   search,
   includeConsumerGroups = true,
 }: UseClusterTopologyParams) {
-  const baseUrl = BASE_PARAMS.basePath || '';
-
   return useQuery<ClusterTopology, ServerResponse>({
     queryKey: [
       'clusters',
@@ -62,30 +59,20 @@ export function useClusterTopology({
       search,
       includeConsumerGroups,
     ],
-    queryFn: async () => {
+    queryFn: () => {
       const qs = new URLSearchParams();
       if (focusNodeId) qs.set('focusNodeId', focusNodeId);
       qs.set('depth', String(depth));
       if (search?.trim()) qs.set('search', search.trim());
       qs.set('includeConsumerGroups', String(includeConsumerGroups));
 
-      const url = `${baseUrl}/api/clusters/${encodeURIComponent(
-        clusterName
-      )}/topology?${qs.toString()}`;
-      const res = await fetch(url, { credentials: 'same-origin' });
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as {
-          message?: string;
-        };
-        throw {
-          status: res.status,
-          statusText: res.statusText,
-          url: res.url,
-          message:
-            errBody.message || `Failed to load topology: ${res.statusText}`,
-        } satisfies ServerResponse;
-      }
-      return (await res.json()) as ClusterTopology;
+      return fetchJson<ClusterTopology>(
+        `/api/clusters/${encodeURIComponent(
+          clusterName
+        )}/topology?${qs.toString()}`,
+        {},
+        'Failed to load topology'
+      );
     },
     staleTime: Infinity,
     gcTime: 30 * 60 * 1000,

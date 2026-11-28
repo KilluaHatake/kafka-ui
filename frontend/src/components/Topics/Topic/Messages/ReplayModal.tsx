@@ -17,6 +17,8 @@ import { showServerError } from 'lib/errorHandling';
 import { Table } from 'components/common/table/Table/Table.styled';
 import TableHeaderCell from 'components/common/table/TableHeaderCell/TableHeaderCell';
 
+import * as S from './ReplayModal.styled';
+
 interface ReplayModalProps {
   clusterName: string;
   sourceTopic: string;
@@ -113,7 +115,7 @@ const ReplayModal: React.FC<ReplayModalProps> = ({
   };
 
   const footer = (
-    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+    <S.FooterActions>
       <Button buttonType="secondary" buttonSize="M" onClick={onClose}>
         Cancel
       </Button>
@@ -135,7 +137,7 @@ const ReplayModal: React.FC<ReplayModalProps> = ({
           ? 'Replaying...'
           : `Replay (${messages.length})`}
       </Button>
-    </div>
+    </S.FooterActions>
   );
 
   return (
@@ -148,7 +150,7 @@ const ReplayModal: React.FC<ReplayModalProps> = ({
       footer={footer}
       maxWidth="680px"
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      <S.FormStack>
         <div>
           <InputLabel htmlFor="replay-target-topic">Target Topic</InputLabel>
           <Input
@@ -163,15 +165,7 @@ const ReplayModal: React.FC<ReplayModalProps> = ({
           />
         </div>
 
-        <label
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontSize: '13px',
-            cursor: 'pointer',
-          }}
-        >
+        <S.CheckboxLabel>
           <input
             type="checkbox"
             checked={stripDlqHeaders}
@@ -181,20 +175,11 @@ const ReplayModal: React.FC<ReplayModalProps> = ({
             }}
           />
           Strip Connect / DLQ error headers (`__connect.errors.*`, `x-dlq-*`)
-        </label>
+        </S.CheckboxLabel>
 
         {messages.length === 1 && (
           <div>
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontSize: '13px',
-                marginBottom: '6px',
-                cursor: 'pointer',
-              }}
-            >
+            <S.CheckboxLabel>
               <input
                 type="checkbox"
                 checked={editPayload}
@@ -204,21 +189,13 @@ const ReplayModal: React.FC<ReplayModalProps> = ({
                 }}
               />
               Edit payload before replaying
-            </label>
+            </S.CheckboxLabel>
             {editPayload && (
-              <textarea
+              <S.PayloadTextarea
                 aria-label="Override replay payload"
                 rows={5}
                 value={overrideValue}
                 onChange={(e) => setOverrideValue(e.target.value)}
-                style={{
-                  width: '100%',
-                  fontFamily: 'monospace',
-                  fontSize: '12px',
-                  padding: '8px',
-                  borderRadius: '4px',
-                  border: '1px solid #ccc',
-                }}
               />
             )}
           </div>
@@ -226,11 +203,11 @@ const ReplayModal: React.FC<ReplayModalProps> = ({
 
         {preview && (
           <div data-testid="dlq-replay-preview">
-            <div style={{ fontSize: '13px', marginBottom: '8px' }}>
+            <S.SummaryLine>
               <strong>Dry-Run Summary:</strong> {preview.foundCount} ready,{' '}
               {preview.missingCount} missing &rarr;{' '}
               <strong>{preview.targetTopic}</strong>
-            </div>
+            </S.SummaryLine>
             <Table isFullwidth>
               <thead>
                 <tr>
@@ -248,23 +225,16 @@ const ReplayModal: React.FC<ReplayModalProps> = ({
                     <td>{item.sourceOffset}</td>
                     <td>{item.found ? 'Ready' : 'Missing'}</td>
                     <td>{item.strippedHeadersCount}</td>
-                    <td
-                      style={{
-                        maxWidth: '220px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
+                    <S.PreviewValueCell>
                       {item.error || item.previewValue || '—'}
-                    </td>
+                    </S.PreviewValueCell>
                   </tr>
                 ))}
               </tbody>
             </Table>
           </div>
         )}
-      </div>
+      </S.FormStack>
     </Modal>
   );
 };

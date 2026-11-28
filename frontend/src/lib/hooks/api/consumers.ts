@@ -17,8 +17,12 @@ import {
   ConsumerGroupsPageResponse,
   SortOrder,
 } from 'generated-sources';
-import { BASE_PARAMS } from 'lib/constants';
-import { apiFetch, ServerResponse, showSuccessAlert } from 'lib/errorHandling';
+import {
+  apiFetch,
+  fetchJson,
+  ServerResponse,
+  showSuccessAlert,
+} from 'lib/errorHandling';
 import {
   isApprovalResponse,
   unwrapApprovalOrValue,
@@ -240,8 +244,6 @@ export function useGetConsumerGroupsLag({
   });
 }
 
-const getBaseUrl = () => BASE_PARAMS.basePath || '';
-
 export const usePreviewConsumerGroupOffsetsResetMutation = ({
   clusterName,
   consumerGroupID,
@@ -251,33 +253,16 @@ export const usePreviewConsumerGroupOffsetsResetMutation = ({
     ServerResponse,
     ConsumerGroupOffsetsReset
   >({
-    mutationFn: async (props: ConsumerGroupOffsetsReset) => {
-      const url = `${getBaseUrl()}/api/clusters/${encodeURIComponent(
-        clusterName
-      )}/consumer-groups/${encodeURIComponent(
-        consumerGroupID
-      )}/offsets/preview`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(props),
-      });
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as {
-          message?: string;
-        };
-        throw {
-          status: res.status,
-          statusText: res.statusText,
-          url: res.url,
-          message:
-            errBody.message ||
-            `Failed to preview offset reset: ${res.statusText}`,
-        } satisfies ServerResponse;
-      }
-      return (await res.json()) as OffsetsResetPreview;
-    },
+    mutationFn: (props: ConsumerGroupOffsetsReset) =>
+      fetchJson<OffsetsResetPreview>(
+        `/api/clusters/${encodeURIComponent(
+          clusterName
+        )}/consumer-groups/${encodeURIComponent(
+          consumerGroupID
+        )}/offsets/preview`,
+        { method: 'POST', body: JSON.stringify(props) },
+        'Failed to preview offset reset'
+      ),
   });
 };
 
@@ -293,21 +278,14 @@ export function useConsumerGroupLagTrend(
       consumerGroupID,
       'lagTrend',
     ],
-    queryFn: async () => {
-      const url = `${getBaseUrl()}/api/clusters/${encodeURIComponent(
-        clusterName
-      )}/consumer-groups/${encodeURIComponent(consumerGroupID)}/lag-trend`;
-      const res = await fetch(url, { credentials: 'same-origin' });
-      if (!res.ok) {
-        throw {
-          status: res.status,
-          statusText: res.statusText,
-          url: res.url,
-          message: `Failed to fetch lag trend: ${res.statusText}`,
-        } satisfies ServerResponse;
-      }
-      return (await res.json()) as ConsumerGroupLagTrend;
-    },
+    queryFn: () =>
+      fetchJson<ConsumerGroupLagTrend>(
+        `/api/clusters/${encodeURIComponent(
+          clusterName
+        )}/consumer-groups/${encodeURIComponent(consumerGroupID)}/lag-trend`,
+        {},
+        'Failed to fetch lag trend'
+      ),
     refetchInterval: refetchIntervalMs,
     refetchOnWindowFocus: false,
     retry: false,
