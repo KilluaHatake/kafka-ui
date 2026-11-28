@@ -1,6 +1,7 @@
 package io.kafbat.ui.util;
 
 
+import io.kafbat.ui.config.ApprovalProperties;
 import io.kafbat.ui.config.ClustersProperties;
 import io.kafbat.ui.config.WebclientProperties;
 import io.kafbat.ui.config.auth.OAuthProperties;
@@ -90,8 +91,13 @@ public class DynamicConfigOperations {
 
   public PropertiesStructure getCurrentProperties() {
     checkIfDynamicConfigEnabled();
+    ClustersProperties kafkaProps = getNullableBean(ClustersProperties.class);
+    ApprovalProperties approvalProps = getNullableBean(ApprovalProperties.class);
+    if (kafkaProps != null && kafkaProps.getApproval() == null && approvalProps != null) {
+      kafkaProps.setApproval(approvalProps);
+    }
     return PropertiesStructure.builder()
-        .kafka(getNullableBean(ClustersProperties.class))
+        .kafka(kafkaProps)
         .rbac(getNullableBean(RoleBasedAccessControlProperties.class))
         .auth(
             PropertiesStructure.Auth.builder()

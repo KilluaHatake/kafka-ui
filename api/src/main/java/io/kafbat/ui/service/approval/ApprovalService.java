@@ -46,6 +46,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
@@ -91,9 +93,16 @@ public class ApprovalService implements Closeable {
   @PostConstruct
   public void init() {
     for (var cluster : clustersStorage.getKafkaClusters()) {
-      requestsCache.computeIfAbsent(cluster.getName(), k -> new ConcurrentHashMap<>());
-      initTopicAndProducer(cluster);
+      ensureClusterInitialized(cluster);
     }
+  }
+
+  public void ensureClusterInitialized(KafkaCluster cluster) {
+    if (cluster == null) {
+      return;
+    }
+    requestsCache.computeIfAbsent(cluster.getName(), k -> new ConcurrentHashMap<>());
+    initTopicAndProducer(cluster);
   }
 
   public ApprovalProperties getApprovalProperties(@Nullable String clusterName) {
@@ -122,10 +131,25 @@ public class ApprovalService implements Closeable {
     }
     return accessControlService.getRoles().stream()
         .filter(role -> role != null && role.getName() != null && user.groups().contains(role.getName()))
-        .filter(role -> role.getClusters() == null || role.getClusters().stream()
-            .anyMatch(c -> c.equalsIgnoreCase(clusterName) || ".*".equals(c) || clusterName.matches(c)))
+        .filter(role -> role.getClusters() != null && role.getClusters().stream()
+            .anyMatch(c -> matchesClusterPattern(clusterName, c)))
         .map(Role::getName)
         .collect(Collectors.toSet());
+  }
+
+  private boolean matchesClusterPattern(String clusterName, @Nullable String pattern) {
+    if (pattern == null) {
+      return false;
+    }
+    if (pattern.equalsIgnoreCase(clusterName) || ".*".equals(pattern)) {
+      return true;
+    }
+    try {
+      return Pattern.compile(pattern).matcher(clusterName).matches();
+    } catch (PatternSyntaxException ex) {
+      log.warn("Invalid cluster pattern '{}' in RBAC role", pattern, ex);
+      return false;
+    }
   }
 
   public boolean isDirectApply(@Nullable String clusterName, AuthenticatedUser user) {
@@ -230,7 +254,7 @@ public class ApprovalService implements Closeable {
         .targetName(targetName)
         .connectName(connectName)
         .requesterEmail(requester.principal())
-        .requesterRoles(requester.groups() != null ? requester.groups().stream().toList() : java.util.List.of())
+        .requesterRoles(requester.groups() != null ? requester.groups().stream().toList() : List.of())
         .status(ApprovalStatus.PENDING)
         .createdAt(now)
         .updatedAt(now)
@@ -320,9 +344,11 @@ public class ApprovalService implements Closeable {
       return executeApprovedAction(cluster, request)
           .then(Mono.fromCallable(() -> {
             String now = DateTimeFormatter.ISO_INSTANT.format(Instant.now());
-            request.setStatus(ApprovalStatus.EXECUTED);
-            request.setApproverEmail(approver.principal());
-            request.setUpdatedAt(now);
+            synchronized (request) {
+              request.setStatus(ApprovalStatus.EXECUTED);
+              request.setApproverEmail(approver.principal());
+              request.setUpdatedAt(now);
+            }
 
             requestsCache.computeIfAbsent(cluster.getName(), k -> new ConcurrentHashMap<>())
                 .put(request.getId(), request);
@@ -349,12 +375,28 @@ public class ApprovalService implements Closeable {
           .onErrorResume(th -> {
             log.error("Failed to execute approved action for request {}", request.getId(), th);
             String now = DateTimeFormatter.ISO_INSTANT.format(Instant.now());
-            request.setStatus(ApprovalStatus.EXECUTION_FAILED);
-            request.setApproverEmail(approver.principal());
-            request.setExecutionError(th.getMessage());
-            request.setUpdatedAt(now);
+            synchronized (request) {
+              request.setStatus(ApprovalStatus.EXECUTION_FAILED);
+              request.setApproverEmail(approver.principal());
+              request.setExecutionError(th.getMessage());
+              request.setUpdatedAt(now);
+            }
 
             writeRecordToTopic(cluster.getName(), request);
+            auditService.sendAuditRecord(
+                AccessContext.builder()
+                    .cluster(cluster.getName())
+                    .operationName("APPROVAL_EXECUTE")
+                    .operationParams(Map.of(
+                        "approvalId", request.getId(),
+                        "targetType", request.getType().name(),
+                        "targetName", request.getTargetName(),
+                        "approvedBy", approver.principal()
+                    ))
+                    .build(),
+                approver,
+                th
+            );
             return Mono.just(request);
           });
     });
@@ -458,30 +500,22 @@ public class ApprovalService implements Closeable {
     return isApprovalTopic(null, topicName);
   }
 
-  @SuppressWarnings("unchecked")
   private Mono<Void> executeApprovedAction(KafkaCluster cluster, ApprovalRequest request) {
     return switch (request.getType()) {
       case TOPIC_CREATE -> {
         TopicCreationDTO dto = new TopicCreationDTO();
         dto.setName(request.getTargetName());
         if (request.getMetadata() != null) {
-          dto.setPartitions((Integer) request.getMetadata().get("partitions"));
-          dto.setReplicationFactor((Integer) request.getMetadata().get("replicationFactor"));
+          dto.setPartitions(request.getMetadata().get("partitions") instanceof Number p ? p.intValue() : null);
+          dto.setReplicationFactor(
+              request.getMetadata().get("replicationFactor") instanceof Number rf ? rf.intValue() : null);
         }
-        Map<String, String> configs = new HashMap<>();
-        if (request.getNewConfig() != null) {
-          request.getNewConfig().forEach((k, v) -> configs.put(k, String.valueOf(v)));
-        }
-        dto.setConfigs(configs);
+        dto.setConfigs(toStringConfigMap(request.getNewConfig()));
         yield topicsService.createTopic(cluster, dto).then();
       }
       case TOPIC_CONFIG_UPDATE -> {
         TopicUpdateDTO dto = new TopicUpdateDTO();
-        Map<String, String> configs = new HashMap<>();
-        if (request.getNewConfig() != null) {
-          request.getNewConfig().forEach((k, v) -> configs.put(k, String.valueOf(v)));
-        }
-        dto.setConfigs(configs);
+        dto.setConfigs(toStringConfigMap(request.getNewConfig()));
         yield topicsService.updateTopic(cluster, request.getTargetName(), Mono.just(dto)).then();
       }
       case CONNECTOR_CREATE -> {
@@ -503,10 +537,13 @@ public class ApprovalService implements Closeable {
             cluster, request.getConnectName(), request.getTargetName(), action);
       }
       case BROKER_CONFIG_UPDATE -> {
-        Integer brokerId = (Integer) request.getMetadata().get("brokerId");
-        String configName = (String) request.getMetadata().get("configName");
-        String configValue = (String) request.getMetadata().get("configValue");
-        yield brokerService.updateBrokerConfigByName(cluster, brokerId, configName, configValue);
+        if (request.getMetadata() == null
+            || !(request.getMetadata().get("brokerId") instanceof Number brokerIdNum)
+            || !(request.getMetadata().get("configName") instanceof String configName)) {
+          yield Mono.error(new ValidationException("Missing broker configuration metadata in approval request"));
+        }
+        String configValue = request.getMetadata().get("configValue") instanceof String val ? val : null;
+        yield brokerService.updateBrokerConfigByName(cluster, brokerIdNum.intValue(), configName, configValue);
       }
       case CONSUMER_GROUP_DELETE -> consumerGroupService.deleteConsumerGroupById(cluster, request.getTargetName());
       case CONNECTOR_RESET_OFFSETS -> kafkaConnectService.resetConnectorOffsets(
@@ -681,56 +718,65 @@ public class ApprovalService implements Closeable {
     return new KafkaConsumer<>(properties);
   }
 
-  private void writeRecordToTopic(String clusterName, ApprovalRequest request) {
-    KafkaProducer<byte[], byte[]> producer = producers.computeIfAbsent(clusterName, name ->
+  private String resolveApprovalTopic(String clusterName) {
+    var props = getApprovalProperties(clusterName);
+    return props != null && props.getTopic() != null
+        ? props.getTopic()
+        : ApprovalProperties.DEFAULT_APPROVAL_TOPIC;
+  }
+
+  @Nullable
+  private KafkaProducer<byte[], byte[]> getOrCreateProducer(String clusterName) {
+    return producers.computeIfAbsent(clusterName, name ->
         clustersStorage.getClusterByName(name)
-            .map(c -> MessagesService.createProducer(c, Map.of()))
+            .map(c -> MessagesService.createProducer(c, Map.of(
+                ProducerConfig.COMPRESSION_TYPE_CONFIG, "gzip"
+            )))
             .orElse(null)
     );
-    if (producer != null) {
-      try {
-        var props = getApprovalProperties(clusterName);
-        String topicName = props != null && props.getTopic() != null
-            ? props.getTopic()
-            : ApprovalProperties.DEFAULT_APPROVAL_TOPIC;
-        String json = request.toJson();
-        producer.send(
-            new ProducerRecord<>(topicName, request.getId().getBytes(UTF_8), json.getBytes(UTF_8)),
-            (metadata, ex) -> {
-              if (ex != null) {
-                log.warn("Error writing approval record to topic on cluster {}", clusterName, ex);
-              }
-            }
-        );
-      } catch (Exception e) {
-        log.warn("Error serializing approval request for topic write", e);
-      }
+  }
+
+  private static Map<String, String> toStringConfigMap(@Nullable Map<String, Object> source) {
+    Map<String, String> configs = new HashMap<>();
+    if (source != null) {
+      source.forEach((k, v) -> {
+        if (v != null) {
+          configs.put(k, String.valueOf(v));
+        }
+      });
+    }
+    return configs;
+  }
+
+  private void writeRecordToTopic(String clusterName, ApprovalRequest request) {
+    try {
+      sendToApprovalTopic(clusterName, request.getId(), request.toJson().getBytes(UTF_8), "record");
+    } catch (Exception e) {
+      log.warn("Error serializing approval request for topic write", e);
     }
   }
 
   private void writeTombstoneToTopic(String clusterName, String id) {
-    KafkaProducer<byte[], byte[]> producer = producers.computeIfAbsent(clusterName, name ->
-        clustersStorage.getClusterByName(name)
-            .map(c -> MessagesService.createProducer(c, Map.of()))
-            .orElse(null)
-    );
-    if (producer != null) {
-      try {
-        var props = getApprovalProperties(clusterName);
-        String topicName = props != null && props.getTopic() != null
-            ? props.getTopic()
-            : ApprovalProperties.DEFAULT_APPROVAL_TOPIC;
-        producer.send(
-            new ProducerRecord<>(topicName, id.getBytes(UTF_8), null),
-            (metadata, ex) -> {
-              if (ex != null) {
-                log.warn("Error writing approval tombstone to topic on cluster {}", clusterName, ex);
-              }
+    sendToApprovalTopic(clusterName, id, null, "tombstone");
+  }
+
+  private void sendToApprovalTopic(String clusterName, String key, @Nullable byte[] value, String kind) {
+    KafkaProducer<byte[], byte[]> producer = getOrCreateProducer(clusterName);
+    if (producer == null) {
+      return;
+    }
+    try {
+      String topicName = resolveApprovalTopic(clusterName);
+      producer.send(
+          new ProducerRecord<>(topicName, key.getBytes(UTF_8), value),
+          (metadata, ex) -> {
+            if (ex != null) {
+              log.warn("Error writing approval {} to topic on cluster {}", kind, clusterName, ex);
             }
-        );
-      } catch (Exception e) {
-        log.warn("Error sending approval tombstone to topic", e);
-      }
+          }
+      );
+    } catch (Exception e) {
+      log.warn("Error sending approval {} to topic on cluster {}", kind, clusterName, e);
     }
   }
 

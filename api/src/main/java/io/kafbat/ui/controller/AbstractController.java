@@ -1,5 +1,6 @@
 package io.kafbat.ui.controller;
 
+import io.kafbat.ui.config.auth.AuthenticatedUser;
 import io.kafbat.ui.exception.ClusterNotFoundException;
 import io.kafbat.ui.model.KafkaCluster;
 import io.kafbat.ui.model.rbac.AccessContext;
@@ -7,10 +8,12 @@ import io.kafbat.ui.service.ClustersStorage;
 import io.kafbat.ui.service.CsvWriterService;
 import io.kafbat.ui.service.audit.AuditService;
 import io.kafbat.ui.service.rbac.AccessControlService;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Signal;
@@ -21,6 +24,26 @@ public abstract class AbstractController {
   protected AccessControlService accessControlService;
   protected AuditService auditService;
   protected CsvWriterService csvWriterService;
+
+  protected Mono<AuthenticatedUser> getAuthenticatedUserOrSystemFallback() {
+    return AccessControlService.getUser()
+        .switchIfEmpty(Mono.defer(() -> {
+          if (accessControlService == null || !accessControlService.isRbacEnabled()) {
+            return Mono.just(new AuthenticatedUser("system", List.of("Architect")));
+          }
+          return Mono.just(new AuthenticatedUser("unknown", List.of()));
+        }));
+  }
+
+  protected Mono<AuthenticatedUser> getRequiredAuthenticatedUser() {
+    return AccessControlService.getUser()
+        .switchIfEmpty(Mono.defer(() -> {
+          if (accessControlService == null || !accessControlService.isRbacEnabled()) {
+            return Mono.just(new AuthenticatedUser("system", List.of("Architect")));
+          }
+          return Mono.error(new AccessDeniedException("User is not authenticated or authorized"));
+        }));
+  }
 
   protected KafkaCluster getCluster(String name) {
     return clustersStorage.getClusterByName(name)

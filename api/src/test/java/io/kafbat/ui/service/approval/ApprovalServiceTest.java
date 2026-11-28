@@ -424,4 +424,41 @@ class ApprovalServiceTest {
         eq(Map.of("cleanup.policy", "compact", "min.insync.replicas", "2"))
     );
   }
+
+  @Test
+  void approveBrokerConfigUpdateHandlesMissingMetadataGracefully() {
+    final AuthenticatedUser devUser = new AuthenticatedUser("dev@company.com", List.of("Developer"));
+    final AuthenticatedUser architectUser = new AuthenticatedUser("arch@company.com", List.of("Architect"));
+
+    ApprovalRequest request = approvalService.createRequest(
+        "local-cluster",
+        ApprovalTargetType.BROKER_CONFIG_UPDATE,
+        "Broker 1: log.retention.ms",
+        null,
+        devUser,
+        Map.of("log.retention.ms", "1000"),
+        Map.of("log.retention.ms", "2000"),
+        null
+    ).block();
+
+    ApprovalRequest result = approvalService.approveRequest(cluster, request.getId(), architectUser).block();
+
+    assertThat(result).isNotNull();
+    assertThat(result.getStatus()).isEqualTo(ApprovalStatus.EXECUTION_FAILED);
+    assertThat(result.getExecutionError()).contains("Missing broker configuration metadata");
+    verify(auditService).sendAuditRecord(any(), eq(architectUser), any());
+  }
+
+  @Test
+  void getUserRolesForClusterIgnoresInvalidRegexPattern() {
+    io.kafbat.ui.model.rbac.Role brokenRole = new io.kafbat.ui.model.rbac.Role();
+    brokenRole.setName("Admin");
+    brokenRole.setClusters(List.of("[invalid-regex"));
+
+    when(accessControlService.getRoles()).thenReturn(List.of(brokenRole));
+
+    AuthenticatedUser adminUser = new AuthenticatedUser("admin@company.com", List.of("Admin"));
+    assertThat(approvalService.getUserRolesForCluster("prod-cluster", adminUser)).isEmpty();
+    assertThat(approvalService.isApprover("prod-cluster", adminUser)).isFalse();
+  }
 }

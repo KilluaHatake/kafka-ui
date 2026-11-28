@@ -49,6 +49,8 @@ public class ClustersProperties {
 
   Boolean messageRelativeTimestamp;
 
+  ApprovalProperties approval;
+
   @Data
   public static class Csv {
     String lineDelimeter = "crlf";

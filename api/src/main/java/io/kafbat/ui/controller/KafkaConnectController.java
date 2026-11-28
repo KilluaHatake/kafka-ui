@@ -5,7 +5,6 @@ import static io.kafbat.ui.model.ConnectorActionDTO.RESTART_ALL_TASKS;
 import static io.kafbat.ui.model.ConnectorActionDTO.RESTART_FAILED_TASKS;
 
 import io.kafbat.ui.api.KafkaConnectApi;
-import io.kafbat.ui.config.auth.AuthenticatedUser;
 import io.kafbat.ui.exception.ApprovalRequiredException;
 import io.kafbat.ui.model.ConnectDTO;
 import io.kafbat.ui.model.ConnectorActionDTO;
@@ -25,7 +24,6 @@ import io.kafbat.ui.model.rbac.permission.ConnectorAction;
 import io.kafbat.ui.service.KafkaConnectService;
 import io.kafbat.ui.service.approval.ApprovalService;
 import io.kafbat.ui.service.mcp.McpTool;
-import io.kafbat.ui.service.rbac.AccessControlService;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -97,20 +95,11 @@ public class KafkaConnectController extends AbstractController implements KafkaC
         .build();
 
     return validateAccess(context).then(
-        AccessControlService.getUser()
-            .switchIfEmpty(Mono.defer(() -> {
-              if (accessControlService == null || !accessControlService.isRbacEnabled()) {
-                return Mono.just(new AuthenticatedUser("system", java.util.List.of("Architect")));
-              }
-              return Mono.just(new AuthenticatedUser("unknown", java.util.List.of()));
-            }))
+        getAuthenticatedUserOrSystemFallback()
             .flatMap(user -> {
               if (approvalService.isApprovalRequired(ApprovalTargetType.CONNECTOR_CREATE, clusterName, user)) {
                 return connector.flatMap(newConn -> {
-                  @SuppressWarnings("unchecked")
-                  Map<String, Object> cfgMap = newConn.getConfig() instanceof Map<?, ?> m
-                      ? (Map<String, Object>) m
-                      : Map.of();
+                  Map<String, Object> cfgMap = Optional.ofNullable(newConn.getConfig()).orElse(Map.of());
                   return approvalService.createRequest(
                       clusterName,
                       ApprovalTargetType.CONNECTOR_CREATE,
@@ -120,10 +109,7 @@ public class KafkaConnectController extends AbstractController implements KafkaC
                       null,
                       cfgMap,
                       null
-                  ).flatMap((ApprovalRequest req) -> Mono.error(new ApprovalRequiredException(
-                      "Connector creation request submitted for approval (ID: " + req.getId() + ")",
-                      req.getId()
-                  )));
+                  ).flatMap(req -> approvalRequiredError(req, "Connector creation request"));
                 });
               }
               return kafkaConnectService.createConnector(getCluster(clusterName), connectName, connector)
@@ -237,13 +223,7 @@ public class KafkaConnectController extends AbstractController implements KafkaC
         .build();
 
     return validateAccess(context).then(
-        AccessControlService.getUser()
-            .switchIfEmpty(Mono.defer(() -> {
-              if (accessControlService == null || !accessControlService.isRbacEnabled()) {
-                return Mono.just(new AuthenticatedUser("system", java.util.List.of("Architect")));
-              }
-              return Mono.just(new AuthenticatedUser("unknown", java.util.List.of()));
-            }))
+        getAuthenticatedUserOrSystemFallback()
             .flatMap(user ->
                 requestBody.flatMap(newConfig -> {
                   if (approvalService.isApprovalRequired(ApprovalTargetType.CONNECTOR_UPDATE, clusterName, user)) {
@@ -259,10 +239,7 @@ public class KafkaConnectController extends AbstractController implements KafkaC
                             newConfig,
                             null
                         ))
-                        .flatMap((ApprovalRequest req) -> Mono.error(new ApprovalRequiredException(
-                            "Connector configuration update submitted for approval (ID: " + req.getId() + ")",
-                            req.getId()
-                        )));
+                        .flatMap(req -> approvalRequiredError(req, "Connector configuration update"));
                   }
                   return kafkaConnectService
                       .setConnectorConfig(getCluster(clusterName), connectName, connectorName, Mono.just(newConfig))
@@ -284,13 +261,7 @@ public class KafkaConnectController extends AbstractController implements KafkaC
         .build();
 
     return validateAccess(context).then(
-        AccessControlService.getUser()
-            .switchIfEmpty(Mono.defer(() -> {
-              if (accessControlService == null || !accessControlService.isRbacEnabled()) {
-                return Mono.just(new AuthenticatedUser("system", java.util.List.of("Architect")));
-              }
-              return Mono.just(new AuthenticatedUser("unknown", java.util.List.of()));
-            }))
+        getAuthenticatedUserOrSystemFallback()
             .flatMap(user -> {
               if (approvalService.isApprovalRequired(ApprovalTargetType.CONNECTOR_ACTION, clusterName, user)) {
                 return approvalService.createRequest(
@@ -302,10 +273,7 @@ public class KafkaConnectController extends AbstractController implements KafkaC
                     null,
                     Map.of("action", action.getValue()),
                     Map.of("action", action.getValue())
-                ).flatMap((ApprovalRequest req) -> Mono.error(new ApprovalRequiredException(
-                    "Connector action " + action.getValue() + " submitted for approval (ID: " + req.getId() + ")",
-                    req.getId()
-                )));
+                ).flatMap(req -> approvalRequiredError(req, "Connector action " + action.getValue()));
               }
               return kafkaConnectService
                   .updateConnectorState(getCluster(clusterName), connectName, connectorName, action)
@@ -422,13 +390,7 @@ public class KafkaConnectController extends AbstractController implements KafkaC
         .build();
 
     return validateAccess(context).then(
-        AccessControlService.getUser()
-            .switchIfEmpty(Mono.defer(() -> {
-              if (accessControlService == null || !accessControlService.isRbacEnabled()) {
-                return Mono.just(new AuthenticatedUser("system", java.util.List.of("Architect")));
-              }
-              return Mono.just(new AuthenticatedUser("unknown", java.util.List.of()));
-            }))
+        getAuthenticatedUserOrSystemFallback()
             .flatMap(user -> {
               if (approvalService.isApprovalRequired(ApprovalTargetType.CONNECTOR_RESET_OFFSETS, clusterName, user)) {
                 return approvalService.createRequest(
@@ -440,15 +402,19 @@ public class KafkaConnectController extends AbstractController implements KafkaC
                     Map.of("status", "ACTIVE_OFFSETS"),
                     Map.of("status", "RESET_OFFSETS"),
                     Map.of("connectName", connectName, "connectorName", connectorName)
-                ).<ResponseEntity<Void>>flatMap((ApprovalRequest req) -> Mono.error(new ApprovalRequiredException(
-                    "Connector offset reset submitted for approval (ID: " + req.getId() + ")",
-                    req.getId()
-                )));
+                ).flatMap(req -> approvalRequiredError(req, "Connector offset reset"));
               }
               return kafkaConnectService
                   .resetConnectorOffsets(getCluster(clusterName), connectName, connectorName)
                   .thenReturn(ResponseEntity.ok().<Void>build());
             })
     ).doOnEach(sig -> audit(context, sig));
+  }
+
+  private static <T> Mono<T> approvalRequiredError(ApprovalRequest req, String actionLabel) {
+    return Mono.error(new ApprovalRequiredException(
+        actionLabel + " submitted for approval (ID: " + req.getId() + ")",
+        req.getId()
+    ));
   }
 }

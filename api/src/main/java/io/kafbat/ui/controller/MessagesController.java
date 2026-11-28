@@ -55,6 +55,10 @@ public class MessagesController extends AbstractController implements MessagesAp
       String clusterName, String topicName, List<Integer> partitions,
       ServerWebExchange exchange) {
 
+    if (approvalService.isApprovalTopic(clusterName, topicName)) {
+      return Mono.error(new ValidationException("Cannot delete messages from internal approval topic: " + topicName));
+    }
+
     var context = AccessContext.builder()
         .cluster(clusterName)
         .topicActions(topicName, MESSAGES_DELETE)
@@ -113,7 +117,7 @@ public class MessagesController extends AbstractController implements MessagesAp
 
     if (auditService.isAuditTopic(getCluster(clusterName), topicName)) {
       contextBuilder.auditActions(AuditAction.VIEW);
-    } else if (approvalService.isApprovalTopic(topicName)) {
+    } else if (approvalService.isApprovalTopic(clusterName, topicName)) {
       contextBuilder.applicationConfigActions(ApplicationConfigAction.VIEW);
     } else {
       contextBuilder.topicActions(topicName, MESSAGES_READ);
@@ -146,6 +150,10 @@ public class MessagesController extends AbstractController implements MessagesAp
   public Mono<ResponseEntity<Void>> sendTopicMessages(
       String clusterName, String topicName, Mono<CreateTopicMessageDTO> createTopicMessage,
       ServerWebExchange exchange) {
+
+    if (approvalService.isApprovalTopic(clusterName, topicName)) {
+      return Mono.error(new ValidationException("Cannot produce messages to internal approval topic: " + topicName));
+    }
 
     var context = AccessContext.builder()
         .cluster(clusterName)

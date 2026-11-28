@@ -7,7 +7,6 @@ import static java.lang.Boolean.TRUE;
 import static java.util.stream.Collectors.toMap;
 
 import io.kafbat.ui.api.ConsumerGroupsApi;
-import io.kafbat.ui.config.auth.AuthenticatedUser;
 import io.kafbat.ui.exception.ApprovalRequiredException;
 import io.kafbat.ui.exception.ValidationException;
 import io.kafbat.ui.mapper.ConsumerGroupMapper;
@@ -28,7 +27,6 @@ import io.kafbat.ui.service.ConsumerGroupService;
 import io.kafbat.ui.service.OffsetsResetService;
 import io.kafbat.ui.service.approval.ApprovalService;
 import io.kafbat.ui.service.mcp.McpTool;
-import io.kafbat.ui.service.rbac.AccessControlService;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -69,13 +67,7 @@ public class ConsumerGroupsController extends AbstractController implements Cons
         .build();
 
     return validateAccess(context).then(
-        AccessControlService.getUser()
-            .switchIfEmpty(Mono.defer(() -> {
-              if (accessControlService == null || !accessControlService.isRbacEnabled()) {
-                return Mono.just(new AuthenticatedUser("system", java.util.List.of("Architect")));
-              }
-              return Mono.just(new AuthenticatedUser("unknown", java.util.List.of()));
-            }))
+        getAuthenticatedUserOrSystemFallback()
             .<ResponseEntity<Void>>flatMap(user -> {
               if (approvalService.isApprovalRequired(ApprovalTargetType.CONSUMER_GROUP_DELETE, clusterName, user)) {
                 return approvalService.createRequest(

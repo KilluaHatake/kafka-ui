@@ -10,7 +10,6 @@ import static java.util.stream.Collectors.toList;
 
 import io.kafbat.ui.api.TopicsApi;
 import io.kafbat.ui.config.ClustersProperties;
-import io.kafbat.ui.config.auth.AuthenticatedUser;
 import io.kafbat.ui.exception.ApprovalRequiredException;
 import io.kafbat.ui.exception.ValidationException;
 import io.kafbat.ui.mapper.ClusterMapper;
@@ -44,7 +43,6 @@ import io.kafbat.ui.service.acl.AclsService;
 import io.kafbat.ui.service.analyze.TopicAnalysisService;
 import io.kafbat.ui.service.approval.ApprovalService;
 import io.kafbat.ui.service.mcp.McpTool;
-import io.kafbat.ui.service.rbac.AccessControlService;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -88,13 +86,7 @@ public class TopicsController extends AbstractController implements TopicsApi, M
           .build();
 
       return validateAccess(context).then(
-          AccessControlService.getUser()
-              .switchIfEmpty(Mono.defer(() -> {
-                if (accessControlService == null || !accessControlService.isRbacEnabled()) {
-                  return Mono.just(new AuthenticatedUser("system", java.util.List.of("Architect")));
-                }
-                return Mono.just(new AuthenticatedUser("unknown", java.util.List.of()));
-              }))
+          getAuthenticatedUserOrSystemFallback()
               .flatMap(user -> {
                 if (approvalService.isApprovalRequired(ApprovalTargetType.TOPIC_CREATE, clusterName, user)) {
                   Map<String, Object> newConfig = new HashMap<>();
@@ -135,6 +127,9 @@ public class TopicsController extends AbstractController implements TopicsApi, M
   @Override
   public Mono<ResponseEntity<TopicDTO>> recreateTopic(String clusterName,
                                                       String topicName, ServerWebExchange exchange) {
+    if (approvalService.isApprovalTopic(clusterName, topicName)) {
+      return Mono.error(new ValidationException("Cannot recreate internal approval topic: " + topicName));
+    }
     var context = AccessContext.builder()
         .cluster(clusterName)
         .topicActions(topicName, VIEW, CREATE, DELETE)
@@ -170,7 +165,7 @@ public class TopicsController extends AbstractController implements TopicsApi, M
   public Mono<ResponseEntity<Void>> deleteTopic(
       String clusterName, String topicName, ServerWebExchange exchange) {
 
-    if (approvalService.isApprovalTopic(topicName)) {
+    if (approvalService.isApprovalTopic(clusterName, topicName)) {
       return Mono.error(new ValidationException("Cannot delete internal approval topic: " + topicName));
     }
 
@@ -192,11 +187,17 @@ public class TopicsController extends AbstractController implements TopicsApi, M
   public Mono<ResponseEntity<Flux<TopicConfigDTO>>> getTopicConfigs(
       String clusterName, String topicName, ServerWebExchange exchange) {
 
-    var context = AccessContext.builder()
+    var contextBuilder = AccessContext.builder()
         .cluster(clusterName)
-        .topicActions(topicName, VIEW)
-        .operationName("getTopicConfigs")
-        .build();
+        .operationName("getTopicConfigs");
+
+    if (approvalService.isApprovalTopic(clusterName, topicName)) {
+      contextBuilder.applicationConfigActions(ApplicationConfigAction.VIEW);
+    } else {
+      contextBuilder.topicActions(topicName, VIEW);
+    }
+
+    var context = contextBuilder.build();
 
     return validateAccess(context).then(
         topicsService.getTopicConfigs(getCluster(clusterName), topicName)
@@ -219,7 +220,7 @@ public class TopicsController extends AbstractController implements TopicsApi, M
 
     if (auditService.isAuditTopic(getCluster(clusterName), topicName)) {
       contextBuilder.auditActions(AuditAction.VIEW);
-    } else if (approvalService.isApprovalTopic(topicName)) {
+    } else if (approvalService.isApprovalTopic(clusterName, topicName)) {
       contextBuilder.applicationConfigActions(ApplicationConfigAction.VIEW);
     } else {
       contextBuilder.topicActions(topicName, VIEW);
@@ -310,7 +311,7 @@ public class TopicsController extends AbstractController implements TopicsApi, M
       String clusterName, String topicName, Mono<TopicUpdateDTO> topicUpdate,
       ServerWebExchange exchange) {
 
-    if (approvalService.isApprovalTopic(topicName)) {
+    if (approvalService.isApprovalTopic(clusterName, topicName)) {
       return Mono.error(new ValidationException("Cannot modify internal approval topic: " + topicName));
     }
 
@@ -321,13 +322,7 @@ public class TopicsController extends AbstractController implements TopicsApi, M
         .build();
 
     return validateAccess(context).then(
-        AccessControlService.getUser()
-            .switchIfEmpty(Mono.defer(() -> {
-              if (accessControlService == null || !accessControlService.isRbacEnabled()) {
-                return Mono.just(new AuthenticatedUser("system", java.util.List.of("Architect")));
-              }
-              return Mono.just(new AuthenticatedUser("unknown", java.util.List.of()));
-            }))
+        getAuthenticatedUserOrSystemFallback()
             .flatMap(user -> {
               if (approvalService.isApprovalRequired(ApprovalTargetType.TOPIC_CONFIG_UPDATE, clusterName, user)) {
                 return topicUpdate.flatMap(updateDto -> {
@@ -371,6 +366,11 @@ public class TopicsController extends AbstractController implements TopicsApi, M
       Mono<PartitionsIncreaseDTO> partitionsIncrease,
       ServerWebExchange exchange) {
 
+    if (approvalService.isApprovalTopic(clusterName, topicName)) {
+      return Mono.error(new ValidationException(
+          "Cannot modify partitions of internal approval topic: " + topicName));
+    }
+
     var context = AccessContext.builder()
         .cluster(clusterName)
         .topicActions(topicName, VIEW, EDIT)
@@ -410,6 +410,11 @@ public class TopicsController extends AbstractController implements TopicsApi, M
       String clusterName, String topicName,
       Mono<ReplicationFactorChangeDTO> replicationFactorChange,
       ServerWebExchange exchange) {
+
+    if (approvalService.isApprovalTopic(clusterName, topicName)) {
+      return Mono.error(new ValidationException(
+          "Cannot change replication factor of internal approval topic: " + topicName));
+    }
 
     var context = AccessContext.builder()
         .cluster(clusterName)

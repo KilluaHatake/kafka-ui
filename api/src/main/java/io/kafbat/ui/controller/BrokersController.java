@@ -1,7 +1,6 @@
 package io.kafbat.ui.controller;
 
 import io.kafbat.ui.api.BrokersApi;
-import io.kafbat.ui.config.auth.AuthenticatedUser;
 import io.kafbat.ui.exception.ApprovalRequiredException;
 import io.kafbat.ui.mapper.ClusterMapper;
 import io.kafbat.ui.model.BrokerConfigDTO;
@@ -17,7 +16,6 @@ import io.kafbat.ui.model.rbac.permission.ClusterConfigAction;
 import io.kafbat.ui.service.BrokerService;
 import io.kafbat.ui.service.approval.ApprovalService;
 import io.kafbat.ui.service.mcp.McpTool;
-import io.kafbat.ui.service.rbac.AccessControlService;
 import jakarta.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
@@ -148,13 +146,7 @@ public class BrokersController extends AbstractController implements BrokersApi,
         .build();
 
     return validateAccess(context).then(
-        AccessControlService.getUser()
-            .switchIfEmpty(Mono.defer(() -> {
-              if (accessControlService == null || !accessControlService.isRbacEnabled()) {
-                return Mono.just(new AuthenticatedUser("system", java.util.List.of("Architect")));
-              }
-              return Mono.just(new AuthenticatedUser("unknown", java.util.List.of()));
-            }))
+        getAuthenticatedUserOrSystemFallback()
             .flatMap(user -> brokerConfig.flatMap(bci -> {
               if (approvalService.isApprovalRequired(ApprovalTargetType.BROKER_CONFIG_UPDATE, clusterName, user)) {
                 return brokerService.getBrokerConfig(getCluster(clusterName), id)
