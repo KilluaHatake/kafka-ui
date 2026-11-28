@@ -8,7 +8,7 @@ This guide explains how to compile Kafbat UI from source and build custom Docker
 
 - **JDK 25+** (see [`.java-version`](.java-version))
 - **Docker** installed and running (Docker Desktop, Docker Engine, Colima, OrbStack, or Rancher Desktop)
-- **Node.js (v22+) & pnpm (v10+)**: By default, `local_node = true` in [`gradle.properties`](gradle.properties) uses your locally installed `node` and `pnpm`. If they are not installed locally, pass `-Plocal_node=false` to let Gradle download them automatically.
+- **Node.js (v22+) & pnpm (v10+)**: By default, `local_node = false` in [`gradle.properties`](gradle.properties) lets Gradle download and manage Node/pnpm automatically (required by CI). If you already have Node 22+ and pnpm 10+ installed locally and want faster local builds, pass `-Plocal_node=true`.
 
 ### Configure `JAVA_HOME` by Host OS
 
@@ -55,7 +55,7 @@ Kafbat UI packages both the Spring Boot WebFlux backend and the compiled React f
 .\gradlew.bat clean build -Pinclude-frontend=true -x test
 ```
 
-*(Append `-Plocal_node=false` if `node` and `pnpm` are not installed locally.)*
+*(Append `-Plocal_node=true` if you already have `node` 22+ and `pnpm` 10+ installed locally and want to skip Gradle's Node/pnpm download.)*
 
 Gradle produces two JARs in `api/build/libs/`:
 - `api/build/libs/api-<version>.jar` — the executable Spring Boot fat JAR (e.g., `api/build/libs/api-0.0.1-SNAPSHOT.jar`)
