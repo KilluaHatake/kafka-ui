@@ -74,14 +74,8 @@ public class OffsetsResetService {
       KafkaCluster cluster, String group, String topic, Collection<Integer> partitions,
       long targetTimestamp) {
     return checkGroupCondition(cluster, group)
-        .flatMap(ac ->
-            offsets(ac, topic, partitions, OffsetSpec.forTimestamp(targetTimestamp))
-                .flatMap(
-                    foundOffsets -> offsets(ac, topic, partitions, OffsetSpec.latest())
-                        .map(endOffsets -> editTsOffsets(foundOffsets, endOffsets))
-                )
-                .flatMap(offsets -> resetOffsets(ac, group, offsets))
-        );
+        .flatMap(ac -> computeTimestampOffsets(ac, topic, partitions, targetTimestamp)
+            .flatMap(offsets -> resetOffsets(ac, group, offsets)));
   }
 
   public Mono<Void> resetToOffsets(
@@ -89,14 +83,9 @@ public class OffsetsResetService {
     Preconditions.checkNotNull(targetOffsets);
     var partitionOffsets = targetOffsets.entrySet().stream()
         .collect(toMap(e -> new TopicPartition(topic, e.getKey()), Map.Entry::getValue));
-    return checkGroupCondition(cluster, group).flatMap(
-        ac ->
-            ac.listOffsets(partitionOffsets.keySet(), OffsetSpec.earliest(), true)
-                .flatMap(earliest ->
-                    ac.listOffsets(partitionOffsets.keySet(), OffsetSpec.latest(), true)
-                        .map(latest -> editOffsetsBounds(partitionOffsets, earliest, latest))
-                        .flatMap(offsetsToCommit -> resetOffsets(ac, group, offsetsToCommit)))
-    );
+    return checkGroupCondition(cluster, group)
+        .flatMap(ac -> clampPartitionOffsets(ac, partitionOffsets)
+            .flatMap(offsetsToCommit -> resetOffsets(ac, group, offsetsToCommit)));
   }
 
   public Mono<OffsetsResetPreview> previewResetOffsets(
@@ -112,6 +101,24 @@ public class OffsetsResetService {
                 .flatMap(targetOffsets -> buildPreviewResponse(ac, groupId, cg, reset, targetOffsets))));
   }
 
+  private Mono<Map<TopicPartition, Long>> computeTimestampOffsets(
+      ReactiveAdminClient ac,
+      String topic,
+      @Nullable Collection<Integer> partitions,
+      long targetTimestamp) {
+    return offsets(ac, topic, partitions, OffsetSpec.forTimestamp(targetTimestamp))
+        .flatMap(foundOffsets -> offsets(ac, topic, partitions, OffsetSpec.latest())
+            .map(endOffsets -> editTsOffsets(foundOffsets, endOffsets)));
+  }
+
+  private Mono<Map<TopicPartition, Long>> clampPartitionOffsets(
+      ReactiveAdminClient ac,
+      Map<TopicPartition, Long> partitionOffsets) {
+    return ac.listOffsets(partitionOffsets.keySet(), OffsetSpec.earliest(), true)
+        .flatMap(earliest -> ac.listOffsets(partitionOffsets.keySet(), OffsetSpec.latest(), true)
+            .map(latest -> editOffsetsBounds(partitionOffsets, earliest, latest)));
+  }
+
   private Mono<Map<TopicPartition, Long>> computeTargetOffsets(
       ReactiveAdminClient ac,
       ConsumerGroupOffsetsResetDTO reset) {
@@ -124,9 +131,7 @@ public class OffsetsResetService {
         if (reset.getResetToTimestamp() == null) {
           yield Mono.error(new ValidationException("resetToTimestamp is required when TIMESTAMP reset type used"));
         }
-        yield offsets(ac, topic, partitions, OffsetSpec.forTimestamp(reset.getResetToTimestamp()))
-            .flatMap(found -> offsets(ac, topic, partitions, OffsetSpec.latest())
-                .map(end -> editTsOffsets(found, end)));
+        yield computeTimestampOffsets(ac, topic, partitions, reset.getResetToTimestamp());
       }
       case OFFSET -> {
         if (reset.getPartitionsOffsets() == null || reset.getPartitionsOffsets().isEmpty()) {
@@ -137,9 +142,7 @@ public class OffsetsResetService {
                 p -> new TopicPartition(topic, p.getPartition()),
                 p -> Optional.ofNullable(p.getOffset()).orElse(0L),
                 (a, b) -> b));
-        yield ac.listOffsets(raw.keySet(), OffsetSpec.earliest(), true)
-            .flatMap(earliest -> ac.listOffsets(raw.keySet(), OffsetSpec.latest(), true)
-                .map(latest -> editOffsetsBounds(raw, earliest, latest)));
+        yield clampPartitionOffsets(ac, raw);
       }
     };
   }

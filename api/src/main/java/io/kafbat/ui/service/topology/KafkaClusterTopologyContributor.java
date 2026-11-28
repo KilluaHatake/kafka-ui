@@ -46,12 +46,21 @@ public class KafkaClusterTopologyContributor implements TopologyContributor {
       return TopologyContribution.empty();
     }
 
-    List<TopologyNode> nodes = new ArrayList<>();
-    List<TopologyEdge> edges = new ArrayList<>();
-
     Map<String, ScrapedClusterState.TopicState> topicStates =
         state.getTopicStates() != null ? state.getTopicStates() : Map.of();
+    Map<String, ScrapedClusterState.ConsumerGroupState> groupStates =
+        state.getConsumerGroupsStates() != null ? state.getConsumerGroupsStates() : Map.of();
 
+    List<TopologyNode> nodes = new ArrayList<>();
+    List<TopologyEdge> edges = new ArrayList<>();
+    collectTopicNodes(topicStates, nodes);
+    collectConsumerGroupNodesAndEdges(groupStates, topicStates, nodes, edges);
+    return new TopologyContribution(nodes, edges);
+  }
+
+  private void collectTopicNodes(
+      Map<String, ScrapedClusterState.TopicState> topicStates,
+      List<TopologyNode> nodes) {
     for (var entry : topicStates.entrySet()) {
       String topicName = entry.getKey();
       var ts = entry.getValue();
@@ -85,10 +94,13 @@ public class KafkaClusterTopologyContributor implements TopologyContributor {
           .metadata(meta)
           .build());
     }
+  }
 
-    Map<String, ScrapedClusterState.ConsumerGroupState> groupStates =
-        state.getConsumerGroupsStates() != null ? state.getConsumerGroupsStates() : Map.of();
-
+  private void collectConsumerGroupNodesAndEdges(
+      Map<String, ScrapedClusterState.ConsumerGroupState> groupStates,
+      Map<String, ScrapedClusterState.TopicState> topicStates,
+      List<TopologyNode> nodes,
+      List<TopologyEdge> edges) {
     for (var entry : groupStates.entrySet()) {
       String groupId = entry.getKey();
       var gs = entry.getValue();
@@ -155,7 +167,5 @@ public class KafkaClusterTopologyContributor implements TopologyContributor {
             .build());
       }
     }
-
-    return new TopologyContribution(nodes, edges);
   }
 }

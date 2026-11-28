@@ -35,6 +35,12 @@ public class TopicReplayController extends AbstractController {
       @PathVariable String topicName,
       @RequestBody Mono<TopicReplayRequest> requestMono) {
     return requestMono.flatMap(request -> {
+      try {
+        topicReplayService.validateRequest(request);
+      } catch (ValidationException ex) {
+        return Mono.error(ex);
+      }
+
       String targetTopic = request.getTargetTopic();
       if (approvalService.isApprovalTopic(clusterName, topicName)
           || approvalService.isApprovalTopic(clusterName, targetTopic)) {

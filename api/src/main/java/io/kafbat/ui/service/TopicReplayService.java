@@ -57,23 +57,34 @@ public class TopicReplayService {
   private final AdminClientService adminClientService;
   private final ConsumerGroupService consumerGroupService;
 
+  public void validateRequest(@Nullable TopicReplayRequest request) {
+    if (request == null || !StringUtils.hasText(request.getTargetTopic())) {
+      throw new ValidationException("targetTopic is required");
+    }
+    if (request.getItems() == null || request.getItems().isEmpty()) {
+      throw new ValidationException("At least one message coordinate (partition, offset) is required");
+    }
+    if (request.getItems().size() > MAX_REPLAY_BATCH_SIZE) {
+      throw new ValidationException("Replay batch exceeds maximum of " + MAX_REPLAY_BATCH_SIZE + " messages");
+    }
+    for (MessageCoordinate coord : request.getItems()) {
+      if (coord == null || coord.getPartition() < 0 || coord.getOffset() < 0) {
+        throw new ValidationException("Message partition and offset must be non-negative");
+      }
+    }
+    if (StringUtils.hasText(request.getOverrideValue()) && request.getItems().size() > 1) {
+      throw new ValidationException("overrideValue is only supported when replaying a single message");
+    }
+  }
+
   public Mono<TopicReplayResponse> replayMessages(
       KafkaCluster cluster,
       String sourceTopic,
       TopicReplayRequest request) {
-    if (request == null || !StringUtils.hasText(request.getTargetTopic())) {
-      return Mono.error(new ValidationException("targetTopic is required"));
-    }
-    if (request.getItems() == null || request.getItems().isEmpty()) {
-      return Mono.error(new ValidationException("At least one message coordinate (partition, offset) is required"));
-    }
-    if (request.getItems().size() > MAX_REPLAY_BATCH_SIZE) {
-      return Mono.error(new ValidationException(
-          "Replay batch exceeds maximum of " + MAX_REPLAY_BATCH_SIZE + " messages"));
-    }
-    if (StringUtils.hasText(request.getOverrideValue()) && request.getItems().size() > 1) {
-      return Mono.error(new ValidationException(
-          "overrideValue is only supported when replaying a single message"));
+    try {
+      validateRequest(request);
+    } catch (ValidationException ex) {
+      return Mono.error(ex);
     }
 
     return adminClientService.get(cluster)
@@ -137,72 +148,77 @@ public class TopicReplayService {
     Map<TopicPartition, Map<Long, ConsumerRecord<Bytes, Bytes>>> fetched =
         fetchTargetedRecords(cluster, targetsByPartition);
 
-    boolean stripDlq = request.isStripDlqHeaders();
+    if (request.isDryRun()) {
+      return buildDryRunResponse(sourceTopic, request, fetched);
+    }
+    return produceReplayBatch(cluster, sourceTopic, request, fetched);
+  }
+
+  private TopicReplayResponse buildDryRunResponse(
+      String sourceTopic,
+      TopicReplayRequest request,
+      Map<TopicPartition, Map<Long, ConsumerRecord<Bytes, Bytes>>> fetched) {
+    List<ReplayItemResult> results = new ArrayList<>();
+    int missingCount = 0;
+
+    for (MessageCoordinate coord : request.getItems()) {
+      ConsumerRecord<Bytes, Bytes> rec = fetched
+          .getOrDefault(new TopicPartition(sourceTopic, coord.getPartition()), Map.of())
+          .get(coord.getOffset());
+      if (rec == null) {
+        missingCount++;
+        results.add(missingItemResult(coord));
+        continue;
+      }
+      FilteredHeaders filtered = filterHeaders(rec.headers(), request.isStripDlqHeaders());
+      results.add(ReplayItemResult.builder()
+          .sourcePartition(coord.getPartition())
+          .sourceOffset(coord.getOffset())
+          .found(true)
+          .strippedHeadersCount(filtered.strippedCount())
+          .remainingHeadersCount(filtered.remainingCount())
+          .previewKey(previewBytes(rec.key()))
+          .previewValue(request.getOverrideValue() != null
+              ? truncatePreview(request.getOverrideValue())
+              : previewBytes(rec.value()))
+          .build());
+    }
+
+    return TopicReplayResponse.builder()
+        .dryRun(true)
+        .sourceTopic(sourceTopic)
+        .targetTopic(request.getTargetTopic())
+        .requestedCount(request.getItems().size())
+        .foundCount(request.getItems().size() - missingCount)
+        .missingCount(missingCount)
+        .replayedCount(0)
+        .failedCount(0)
+        .items(results)
+        .build();
+  }
+
+  private TopicReplayResponse produceReplayBatch(
+      KafkaCluster cluster,
+      String sourceTopic,
+      TopicReplayRequest request,
+      Map<TopicPartition, Map<Long, ConsumerRecord<Bytes, Bytes>>> fetched) {
     List<ReplayItemResult> results = new ArrayList<>();
     int replayedCount = 0;
     int missingCount = 0;
     int failedCount = 0;
 
-    if (request.isDryRun()) {
-      for (MessageCoordinate coord : request.getItems()) {
-        TopicPartition tp = new TopicPartition(sourceTopic, coord.getPartition());
-        ConsumerRecord<Bytes, Bytes> rec = fetched
-            .getOrDefault(tp, Map.of())
-            .get(coord.getOffset());
-        if (rec == null) {
-          missingCount++;
-          results.add(ReplayItemResult.builder()
-              .sourcePartition(coord.getPartition())
-              .sourceOffset(coord.getOffset())
-              .found(false)
-              .error("Message not found at offset (may be compacted or expired)")
-              .build());
-          continue;
-        }
-        FilteredHeaders filtered = filterHeaders(rec.headers(), stripDlq);
-        results.add(ReplayItemResult.builder()
-            .sourcePartition(coord.getPartition())
-            .sourceOffset(coord.getOffset())
-            .found(true)
-            .strippedHeadersCount(filtered.strippedCount())
-            .remainingHeadersCount(filtered.remainingCount())
-            .previewKey(previewBytes(rec.key()))
-            .previewValue(request.getOverrideValue() != null
-                ? truncatePreview(request.getOverrideValue())
-                : previewBytes(rec.value()))
-            .build());
-      }
-      return TopicReplayResponse.builder()
-          .dryRun(true)
-          .sourceTopic(sourceTopic)
-          .targetTopic(request.getTargetTopic())
-          .requestedCount(request.getItems().size())
-          .foundCount(request.getItems().size() - missingCount)
-          .missingCount(missingCount)
-          .replayedCount(0)
-          .failedCount(0)
-          .items(results)
-          .build();
-    }
-
     try (KafkaProducer<byte[], byte[]> producer = MessagesService.createProducer(cluster, Map.of())) {
       for (MessageCoordinate coord : request.getItems()) {
-        TopicPartition tp = new TopicPartition(sourceTopic, coord.getPartition());
         ConsumerRecord<Bytes, Bytes> rec = fetched
-            .getOrDefault(tp, Map.of())
+            .getOrDefault(new TopicPartition(sourceTopic, coord.getPartition()), Map.of())
             .get(coord.getOffset());
         if (rec == null) {
           missingCount++;
           failedCount++;
-          results.add(ReplayItemResult.builder()
-              .sourcePartition(coord.getPartition())
-              .sourceOffset(coord.getOffset())
-              .found(false)
-              .error("Message not found at offset (may be compacted or expired)")
-              .build());
+          results.add(missingItemResult(coord));
           continue;
         }
-        FilteredHeaders filtered = filterHeaders(rec.headers(), stripDlq);
+        FilteredHeaders filtered = filterHeaders(rec.headers(), request.isStripDlqHeaders());
         byte[] keyBytes = rec.key() != null ? rec.key().get() : null;
         byte[] valueBytes = request.getOverrideValue() != null
             ? request.getOverrideValue().getBytes(StandardCharsets.UTF_8)
@@ -257,6 +273,15 @@ public class TopicReplayService {
         .replayedCount(replayedCount)
         .failedCount(failedCount)
         .items(results)
+        .build();
+  }
+
+  private ReplayItemResult missingItemResult(MessageCoordinate coord) {
+    return ReplayItemResult.builder()
+        .sourcePartition(coord.getPartition())
+        .sourceOffset(coord.getOffset())
+        .found(false)
+        .error("Message not found at offset (may be compacted or expired)")
         .build();
   }
 

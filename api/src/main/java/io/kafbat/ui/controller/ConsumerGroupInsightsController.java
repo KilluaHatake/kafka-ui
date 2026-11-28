@@ -2,6 +2,7 @@ package io.kafbat.ui.controller;
 
 import static io.kafbat.ui.model.rbac.permission.ConsumerGroupAction.VIEW;
 
+import io.kafbat.ui.exception.ValidationException;
 import io.kafbat.ui.model.ConsumerGroupOffsetsResetDTO;
 import io.kafbat.ui.model.offsets.OffsetsResetPreview;
 import io.kafbat.ui.model.rbac.AccessContext;
@@ -11,6 +12,7 @@ import io.kafbat.ui.service.ConsumerLagHistoryService.ConsumerGroupLagTrend;
 import io.kafbat.ui.service.OffsetsResetService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,6 +33,9 @@ public class ConsumerGroupInsightsController extends AbstractController {
       @PathVariable String group,
       @RequestBody Mono<ConsumerGroupOffsetsResetDTO> resetDto) {
     return resetDto.flatMap(reset -> {
+      if (!StringUtils.hasText(reset.getTopic()) || reset.getResetType() == null) {
+        return Mono.error(new ValidationException("topic and resetType are required for preview"));
+      }
       var context = AccessContext.builder()
           .cluster(clusterName)
           .topicActions(reset.getTopic(), TopicAction.VIEW)
