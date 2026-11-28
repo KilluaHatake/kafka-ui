@@ -33,7 +33,10 @@ import {
   showServerError,
   showSuccessAlert,
 } from 'lib/errorHandling';
-import { isApprovalResponse } from 'lib/hooks/api/approvals';
+import {
+  isApprovalResponse,
+  unwrapApprovalOrValue,
+} from 'lib/hooks/api/approvals';
 import { ClusterName } from 'lib/interfaces/cluster';
 import {
   TopicFormData,
@@ -184,11 +187,7 @@ export function useCreateTopicMutation(clusterName: ClusterName) {
         clusterName,
         topicCreation: formatTopicCreation(data),
       });
-      if (resp.raw.status === 202) {
-        const body = await resp.raw.json();
-        return { ...body, status: 202 };
-      }
-      return resp.value();
+      return unwrapApprovalOrValue(resp);
     },
     onSuccess: () => {
       client.invalidateQueries({ queryKey: topicKeys.all(clusterName) });
@@ -238,13 +237,9 @@ export function useUpdateTopic(props: GetTopicDetailsRequest) {
         ...props,
         topicUpdate: formatTopicUpdate(data),
       });
-      if (resp.raw.status === 202) {
-        const body = await resp.raw.json();
-        return { ...body, status: 202 };
-      }
-      return resp.value();
+      return unwrapApprovalOrValue(resp);
     },
-    onSuccess: (res: any) => {
+    onSuccess: (res) => {
       if (!isApprovalResponse(res)) {
         showSuccessAlert({
           message: `Topic successfully updated.`,

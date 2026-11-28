@@ -56,7 +56,7 @@ const Config: React.FC = () => {
   const onSubmit = async (values: FormValues) => {
     try {
       const requestBody = JSON.parse(values.config.trim());
-      const res: any = await mutation.mutateAsync(requestBody);
+      const res = await mutation.mutateAsync(requestBody);
       if (
         handleApprovalRedirect(
           res,
@@ -68,17 +68,13 @@ const Config: React.FC = () => {
         return;
       }
       reset(values);
-    } catch (e: any) {
-      if (
-        handleApprovalRedirect(
-          e,
-          routerParams.clusterName,
-          navigate,
-          'Connector config update submitted to approval queue.'
-        )
-      ) {
-        return;
-      }
+    } catch (e: unknown) {
+      handleApprovalRedirect(
+        e,
+        routerParams.clusterName,
+        navigate,
+        'Connector config update submitted to approval queue.'
+      );
     }
   };
 

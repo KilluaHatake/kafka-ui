@@ -8,6 +8,7 @@ import * as hooks from 'lib/hooks/api/topics';
 import fetchMock from 'fetch-mock';
 import { externalTopicPayload, topicConfigPayload } from 'lib/fixtures/topics';
 import { CreateTopicMessage } from 'generated-sources';
+import { showSuccessAlert } from 'lib/errorHandling';
 import { TopicFormData, TopicFormDataRaw } from 'lib/interfaces/topic';
 import { QUERY_REFETCH_LIMITED_OPTIONS } from 'lib/constants';
 
@@ -22,10 +23,14 @@ const topicParams = { clusterName, topicName };
 jest.mock('lib/errorHandling', () => ({
   ...jest.requireActual('lib/errorHandling'),
   showServerError: jest.fn(),
+  showSuccessAlert: jest.fn(),
 }));
 
 describe('Topics hooks', () => {
-  beforeEach(() => fetchMock.restore());
+  beforeEach(() => {
+    fetchMock.restore();
+    jest.clearAllMocks();
+  });
   it('handles useTopics', async () => {
     const mock = fetchMock.getOnce(topicsPath, []);
     const { result } = renderQueryHook(() => hooks.useTopics({ clusterName }));
@@ -108,6 +113,36 @@ describe('Topics hooks', () => {
       expect(mock.calls()).toHaveLength(1);
     });
 
+    it('useCreateTopic handles HTTP 202 queued approval response', async () => {
+      const mock = fetchMock.postOnce(topicsPath, {
+        status: 202,
+        body: { code: 4022, message: 'Pending approval' },
+      });
+      const { result } = renderHook(() => hooks.useCreateTopic(clusterName), {
+        wrapper: TestQueryClientProvider,
+      });
+      const formData: TopicFormData = {
+        name: 'Topic Name',
+        partitions: 1,
+        replicationFactor: 1,
+        minInSyncReplicas: 1,
+        cleanupPolicy: '',
+        retentionMs: 0,
+        maxMessageBytes: 0,
+        customParams: [],
+      };
+      let response;
+      await act(async () => {
+        response = await result.current.mutateAsync(formData);
+      });
+      expect(mock.calls()).toHaveLength(1);
+      expect(response).toEqual({
+        status: 202,
+        code: 4022,
+        message: 'Pending approval',
+      });
+    });
+
     it('useUpdateTopic', async () => {
       const mock = fetchMock.patchOnce(topicPath, {});
       const { result } = renderHook(() => hooks.useUpdateTopic(topicParams), {
@@ -132,6 +167,41 @@ describe('Topics hooks', () => {
       });
       await waitFor(() => expect(result.current.isSuccess).toBeTruthy());
       expect(mock.calls()).toHaveLength(1);
+    });
+
+    it('useUpdateTopic handles HTTP 202 without showing updated toast', async () => {
+      const mock = fetchMock.patchOnce(topicPath, {
+        status: 202,
+        body: { code: 4022, message: 'Pending approval' },
+      });
+      const { result } = renderHook(() => hooks.useUpdateTopic(topicParams), {
+        wrapper: TestQueryClientProvider,
+      });
+      const formData: TopicFormDataRaw = {
+        name: 'Topic Name',
+        partitions: 0,
+        replicationFactor: 0,
+        minInSyncReplicas: 0,
+        cleanupPolicy: '',
+        retentionMs: 0,
+        retentionBytes: 0,
+        maxMessageBytes: 0,
+        customParams: {
+          byIndex: {},
+          allIndexes: [],
+        },
+      };
+      let response;
+      await act(async () => {
+        response = await result.current.mutateAsync(formData);
+      });
+      expect(mock.calls()).toHaveLength(1);
+      expect(response).toEqual({
+        status: 202,
+        code: 4022,
+        message: 'Pending approval',
+      });
+      expect(showSuccessAlert).not.toHaveBeenCalled();
     });
     it('useIncreaseTopicPartitionsCount', async () => {
       const mock = fetchMock.patchOnce(`${topicPath}/partitions`, {});

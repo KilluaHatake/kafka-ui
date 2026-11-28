@@ -53,18 +53,36 @@ const Actions: React.FC = () => {
     );
 
   const stateMutation = useUpdateConnectorState(routerProps);
+  const runConnectorStateAction = async (action: ConnectorAction) => {
+    try {
+      const res = await stateMutation.mutateAsync(action);
+      handleApprovalRedirect(
+        res,
+        routerProps.clusterName,
+        navigate,
+        'Connector action submitted to approval queue.'
+      );
+    } catch (e: unknown) {
+      handleApprovalRedirect(
+        e,
+        routerProps.clusterName,
+        navigate,
+        'Connector action submitted to approval queue.'
+      );
+    }
+  };
   const restartConnectorHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.RESTART);
+    runConnectorStateAction(ConnectorAction.RESTART);
   const restartAllTasksHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.RESTART_ALL_TASKS);
+    runConnectorStateAction(ConnectorAction.RESTART_ALL_TASKS);
   const restartFailedTasksHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.RESTART_FAILED_TASKS);
+    runConnectorStateAction(ConnectorAction.RESTART_FAILED_TASKS);
   const pauseConnectorHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.PAUSE);
+    runConnectorStateAction(ConnectorAction.PAUSE);
   const stopConnectorHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.STOP);
+    runConnectorStateAction(ConnectorAction.STOP);
   const resumeConnectorHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.RESUME);
+    runConnectorStateAction(ConnectorAction.RESUME);
 
   const resetConnectorOffsetsMutation = useResetConnectorOffsets(routerProps);
   const resetConnectorOffsetsHandler = () =>
@@ -75,14 +93,14 @@ const Actions: React.FC = () => {
       </>,
       async () => {
         try {
-          const res: any = await resetConnectorOffsetsMutation.mutateAsync();
+          const res = await resetConnectorOffsetsMutation.mutateAsync();
           handleApprovalRedirect(
             res,
             routerProps.clusterName,
             navigate,
             'Connector offset reset request submitted to approval queue.'
           );
-        } catch (e: any) {
+        } catch (e: unknown) {
           handleApprovalRedirect(
             e,
             routerProps.clusterName,

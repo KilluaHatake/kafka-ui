@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BASE_PARAMS } from 'lib/constants';
-import { showAlert } from 'lib/errorHandling';
+import { ServerResponse, showAlert } from 'lib/errorHandling';
 import { clusterApprovalsPath } from 'lib/paths';
 
 export type ApprovalStatus =
@@ -35,9 +35,9 @@ export interface ApprovalRequest {
   approverEmail?: string;
   rejectionReason?: string;
   executionError?: string;
-  oldConfig?: Record<string, any>;
-  newConfig?: Record<string, any>;
-  metadata?: Record<string, any>;
+  oldConfig?: Record<string, unknown>;
+  newConfig?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
 }
 
 export interface ApprovalProperties {
@@ -63,7 +63,47 @@ export interface ApprovalPermissions {
   canManageWorkflowSettings?: boolean;
 }
 
+export interface ApprovalQueuedResponse {
+  status: 202;
+  code?: number;
+  message?: string;
+  approvalId?: string;
+  approval_id?: string;
+}
+
 const getBaseUrl = () => BASE_PARAMS.basePath || '';
+
+const buildServerError = async (
+  res: Response,
+  fallbackPrefix: string
+): Promise<ServerResponse> => {
+  const errBody = (await res.json().catch(() => ({}))) as {
+    message?: string;
+  };
+  return {
+    status: res.status,
+    statusText: res.statusText,
+    url: res.url,
+    message: errBody.message || `${fallbackPrefix}: ${res.statusText}`,
+  };
+};
+
+export async function unwrapApprovalOrValue<T>(resp: {
+  raw: Response;
+  value(): Promise<T>;
+}): Promise<T | ApprovalQueuedResponse> {
+  if (resp.raw.status === 202) {
+    const body = (await resp.raw.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
+    return {
+      ...body,
+      status: 202,
+    };
+  }
+  return resp.value();
+}
 
 export const approvalsApi = {
   getApprovals: async (
@@ -84,7 +124,7 @@ export const approvalsApi = {
       }
     );
     if (!res.ok) {
-      throw new Error(`Failed to fetch approvals: ${res.statusText}`);
+      throw await buildServerError(res, 'Failed to fetch approvals');
     }
     return res.json();
   },
@@ -101,7 +141,7 @@ export const approvalsApi = {
       }
     );
     if (!res.ok) {
-      throw new Error(`Failed to fetch approval: ${res.statusText}`);
+      throw await buildServerError(res, 'Failed to fetch approval');
     }
     return res.json();
   },
@@ -119,8 +159,7 @@ export const approvalsApi = {
       }
     );
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Failed to approve request: ${res.statusText}`);
+      throw await buildServerError(res, 'Failed to approve request');
     }
     return res.json();
   },
@@ -140,8 +179,7 @@ export const approvalsApi = {
       }
     );
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Failed to reject request: ${res.statusText}`);
+      throw await buildServerError(res, 'Failed to reject request');
     }
     return res.json();
   },
@@ -155,7 +193,7 @@ export const approvalsApi = {
       headers: { 'Content-Type': 'application/json' },
     });
     if (!res.ok) {
-      throw new Error(`Failed to fetch approval settings: ${res.statusText}`);
+      throw await buildServerError(res, 'Failed to fetch approval settings');
     }
     return res.json();
   },
@@ -174,7 +212,7 @@ export const approvalsApi = {
       body: JSON.stringify(settings),
     });
     if (!res.ok) {
-      throw new Error(`Failed to update approval settings: ${res.statusText}`);
+      throw await buildServerError(res, 'Failed to update approval settings');
     }
     return res.json();
   },
@@ -187,10 +225,7 @@ export const approvalsApi = {
         headers: { 'Content-Type': 'application/json' },
       }
     );
-    // Fail-closed: if the server can't confirm a user's privileges, deny by
-    // default. Granting everything here (the old behavior) would expose the
-    // Approve button and Workflow Settings to unauthenticated
-    // users or whenever the request errors (401/403/500).
+    // Fail-closed: if the server can't confirm a user's privileges, deny by default.
     if (!res.ok) {
       return {
         username: '',
@@ -213,8 +248,7 @@ export const approvalsApi = {
       }
     );
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || `Failed to delete approval request: ${res.statusText}`);
+      throw await buildServerError(res, 'Failed to delete approval request');
     }
   },
 };
@@ -239,13 +273,54 @@ export function useDeleteApproval(clusterName: string) {
   });
 }
 
-export const isApprovalResponse = (res: any): boolean => {
-  if (!res) return false;
-  if (res.status === 202 || res.code === 4022) return true;
-  if (res.response && (res.response.status === 202 || res.response.code === 4022)) return true;
-  if (res.data && (res.data.status === 202 || res.data.code === 4022)) return true;
-  if (res.approvalId || res.approval_id) return true;
-  const msg = res.message || res.response?.message || res.data?.message;
+type ApprovalCandidate = {
+  status?: number;
+  code?: number;
+  message?: string;
+  approvalId?: string;
+  approval_id?: string;
+  response?: {
+    status?: number;
+    code?: number;
+    message?: string;
+  };
+  data?: {
+    status?: number;
+    code?: number;
+    message?: string;
+  };
+};
+
+const asApprovalCandidate = (value: unknown): ApprovalCandidate | null =>
+  typeof value === 'object' && value !== null
+    ? (value as ApprovalCandidate)
+    : null;
+
+const extractApprovalMessage = (
+  candidate: ApprovalCandidate | null
+): string | undefined =>
+  candidate?.message ||
+  candidate?.response?.message ||
+  candidate?.data?.message;
+
+export const isApprovalResponse = (res: unknown): boolean => {
+  const candidate = asApprovalCandidate(res);
+  if (!candidate) return false;
+  if (candidate.status === 202 || candidate.code === 4022) return true;
+  if (
+    candidate.response &&
+    (candidate.response.status === 202 || candidate.response.code === 4022)
+  ) {
+    return true;
+  }
+  if (
+    candidate.data &&
+    (candidate.data.status === 202 || candidate.data.code === 4022)
+  ) {
+    return true;
+  }
+  if (candidate.approvalId || candidate.approval_id) return true;
+  const msg = extractApprovalMessage(candidate);
   if (
     typeof msg === 'string' &&
     (msg.toLowerCase().includes('submitted for approval') ||
@@ -257,17 +332,14 @@ export const isApprovalResponse = (res: any): boolean => {
 };
 
 export const handleApprovalRedirect = (
-  resOrError: any,
+  resOrError: unknown,
   clusterName: string,
   navigate: (path: string) => void,
   defaultMessage = 'Request submitted to approval queue.'
 ): boolean => {
   if (isApprovalResponse(resOrError)) {
     const msg =
-      resOrError?.message ||
-      resOrError?.response?.message ||
-      resOrError?.data?.message ||
-      defaultMessage;
+      extractApprovalMessage(asApprovalCandidate(resOrError)) || defaultMessage;
     showAlert('warning', {
       title: 'Sent for Approval',
       message: msg,
@@ -324,7 +396,10 @@ export function useRejectRequest(clusterName: string) {
   });
 }
 
-export function useApprovalSettings(clusterName?: string, enabled: boolean = true) {
+export function useApprovalSettings(
+  clusterName?: string,
+  enabled: boolean = true
+) {
   return useQuery({
     queryKey: clusterName
       ? ['clusters', clusterName, 'approvalSettings']

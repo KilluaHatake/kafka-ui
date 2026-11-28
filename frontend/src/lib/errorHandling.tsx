@@ -75,35 +75,49 @@ export const showSuccessAlert = (options: AlertOptions) => {
   });
 };
 
+type ErrorLike = {
+  status?: number;
+  statusText?: string;
+  url?: string;
+  code?: number;
+  message?: string;
+  error?: string;
+  json?: () => Promise<Record<string, unknown>>;
+  clone?: () => { json: () => Promise<Record<string, unknown>> };
+};
+
 export const showServerError = async (
   response: Response | ServerResponse | Error | unknown,
   options?: AlertOptions
 ) => {
-  let body: Record<string, any> = {};
-  const resp = response as any;
+  let body: Record<string, unknown> = {};
+  const resp =
+    typeof response === 'object' && response !== null
+      ? (response as ErrorLike)
+      : undefined;
 
   if (resp && typeof resp.json === 'function') {
     try {
       const cloned = typeof resp.clone === 'function' ? resp.clone() : resp;
-      body = await cloned.json();
+      body = (await cloned.json?.()) ?? {};
     } catch {
       // do nothing
     }
   }
 
-  const status = resp?.status || body?.status;
+  const status = resp?.status || (body.status as number | undefined);
   const statusText = resp?.statusText || '';
+  const bodyMessage = typeof body.message === 'string' ? body.message : '';
   const message =
-    body?.message ||
+    bodyMessage ||
     resp?.message ||
     resp?.error ||
     (response instanceof Error ? response.message : '') ||
     'An error occurred';
 
-  // Check if this was an approval required notification
   const isApprovalNotification =
     status === 202 ||
-    body?.code === 4022 ||
+    body.code === 4022 ||
     resp?.code === 4022 ||
     (status !== 403 &&
       status !== 401 &&
@@ -117,7 +131,8 @@ export const showServerError = async (
     showAlert('warning', {
       id: resp?.url || 'approval-sent',
       title: 'Sent for Approval',
-      message: message || 'Your change request has been submitted for approval.',
+      message:
+        message || 'Your change request has been submitted for approval.',
       ...options,
     });
     return;

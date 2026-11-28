@@ -112,6 +112,8 @@ describe('New', () => {
     );
     await userEvent.click(screen.getByText('Create topic'));
     expect(createTopicMock).toHaveBeenCalledTimes(1);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/ui/clusters/local/approvals');
+    expect(mockNavigate).toHaveBeenLastCalledWith(
+      '/ui/clusters/local/approvals'
+    );
   });
 });

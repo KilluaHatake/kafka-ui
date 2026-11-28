@@ -9,6 +9,7 @@ import {
 import { ClusterName } from 'lib/interfaces/cluster';
 import { BrokerConfigItem, Broker } from 'generated-sources';
 import { apiFetch, ServerResponse } from 'lib/errorHandling';
+import { unwrapApprovalOrValue } from 'lib/hooks/api/approvals';
 
 interface UpdateBrokerConfigProps {
   name: string;
@@ -69,12 +70,14 @@ export function useUpdateBrokerConfigByName(
 ) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (payload: UpdateBrokerConfigProps) =>
-      api.updateBrokerConfigByName({
+    mutationFn: async (payload: UpdateBrokerConfigProps) => {
+      const resp = await api.updateBrokerConfigByNameRaw({
         ...payload,
         clusterName,
         id: brokerId,
-      }),
+      });
+      return unwrapApprovalOrValue(resp);
+    },
     onSuccess: () =>
       client.invalidateQueries({
         queryKey: ['clusters', clusterName, 'brokers', brokerId, 'settings'],

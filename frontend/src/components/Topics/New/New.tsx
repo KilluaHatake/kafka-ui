@@ -1,6 +1,6 @@
 import React from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import { ClusterNameRoute, clusterTopicsPath, clusterApprovalsPath } from 'lib/paths';
+import { ClusterNameRoute, clusterTopicsPath } from 'lib/paths';
 import TopicForm from 'components/Topics/shared/Form/TopicForm';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -41,7 +41,7 @@ const New: React.FC = () => {
 
   const onSubmit = async (data: TopicFormData) => {
     try {
-      const res: any = await createTopic.createResource(data);
+      const res = await createTopic.createResource(data);
       if (
         handleApprovalRedirect(
           res,
@@ -53,17 +53,13 @@ const New: React.FC = () => {
         return;
       }
       navigate(`../${data.name}`);
-    } catch (e: any) {
-      if (
-        handleApprovalRedirect(
-          e,
-          clusterName,
-          navigate,
-          'Topic creation request submitted to approval queue.'
-        )
-      ) {
-        return;
-      }
+    } catch (e: unknown) {
+      handleApprovalRedirect(
+        e,
+        clusterName,
+        navigate,
+        'Topic creation request submitted to approval queue.'
+      );
     }
   };
 

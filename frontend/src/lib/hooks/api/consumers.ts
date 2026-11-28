@@ -18,6 +18,10 @@ import {
   SortOrder,
 } from 'generated-sources';
 import { apiFetch, ServerResponse, showSuccessAlert } from 'lib/errorHandling';
+import {
+  isApprovalResponse,
+  unwrapApprovalOrValue,
+} from 'lib/hooks/api/approvals';
 import { useEffect, useRef } from 'react';
 
 export type ConsumerGroupID = ConsumerGroup['groupId'];
@@ -78,12 +82,19 @@ export const useDeleteConsumerGroupMutation = ({
 }: UseConsumerGroupDetailsProps) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      api.deleteConsumerGroup({ clusterName, id: consumerGroupID }),
-    onSuccess: () => {
-      showSuccessAlert({
-        message: `Consumer ${consumerGroupID} group deleted`,
+    mutationFn: async () => {
+      const resp = await api.deleteConsumerGroupRaw({
+        clusterName,
+        id: consumerGroupID,
       });
+      return unwrapApprovalOrValue(resp);
+    },
+    onSuccess: (res) => {
+      if (!isApprovalResponse(res)) {
+        showSuccessAlert({
+          message: `Consumer ${consumerGroupID} group deleted`,
+        });
+      }
       queryClient.invalidateQueries({
         queryKey: ['clusters', clusterName, 'consumerGroups'],
       });

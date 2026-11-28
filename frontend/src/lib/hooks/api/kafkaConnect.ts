@@ -17,6 +17,10 @@ import {
 } from '@tanstack/react-query';
 import { ClusterName } from 'lib/interfaces/cluster';
 import { apiFetch, ServerResponse, showSuccessAlert } from 'lib/errorHandling';
+import {
+  isApprovalResponse,
+  unwrapApprovalOrValue,
+} from 'lib/hooks/api/approvals';
 import { topicKeys } from 'lib/hooks/api/topics';
 
 interface UseConnectorProps {
@@ -153,8 +157,10 @@ export function useConnectorTasks(
 export function useUpdateConnectorState(props: UseConnectorProps) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (action: ConnectorAction) =>
-      api.updateConnectorState({ ...props, action }),
+    mutationFn: async (action: ConnectorAction) => {
+      const resp = await api.updateConnectorStateRaw({ ...props, action });
+      return unwrapApprovalOrValue(resp);
+    },
     onSuccess: () =>
       Promise.all([
         client.invalidateQueries({
@@ -189,12 +195,16 @@ export function useConnectorConfig(props: UseConnectorProps) {
 export function useUpdateConnectorConfig(props: UseConnectorProps) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (requestBody: Connector['config']) =>
-      api.setConnectorConfig({ ...props, requestBody }),
-    onSuccess: () => {
-      showSuccessAlert({
-        message: `Config successfully updated.`,
-      });
+    mutationFn: async (requestBody: Connector['config']) => {
+      const resp = await api.setConnectorConfigRaw({ ...props, requestBody });
+      return unwrapApprovalOrValue(resp);
+    },
+    onSuccess: (res) => {
+      if (!isApprovalResponse(res)) {
+        showSuccessAlert({
+          message: `Config successfully updated.`,
+        });
+      }
       client.invalidateQueries({ queryKey: connectorKey(props) });
     },
   });
@@ -202,8 +212,10 @@ export function useUpdateConnectorConfig(props: UseConnectorProps) {
 function useCreateConnectorMutation(clusterName: ClusterName) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (props: CreateConnectorProps) =>
-      api.createConnector({ ...props, clusterName }),
+    mutationFn: async (props: CreateConnectorProps) => {
+      const resp = await api.createConnectorRaw({ ...props, clusterName });
+      return unwrapApprovalOrValue(resp);
+    },
     onSuccess: () =>
       client.invalidateQueries({ queryKey: connectorsKey(clusterName) }),
   });
@@ -235,7 +247,10 @@ export function useResetConnectorOffsets(props: UseConnectorProps) {
   const client = useQueryClient();
 
   return useMutation({
-    mutationFn: () => api.resetConnectorOffsets(props),
+    mutationFn: async () => {
+      const resp = await api.resetConnectorOffsetsRaw(props);
+      return unwrapApprovalOrValue(resp);
+    },
     onSuccess: () =>
       client.invalidateQueries({ queryKey: connectorKey(props) }),
   });

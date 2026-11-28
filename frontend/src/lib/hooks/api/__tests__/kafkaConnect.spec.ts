@@ -8,6 +8,12 @@ import * as hooks from 'lib/hooks/api/kafkaConnect';
 import fetchMock from 'fetch-mock';
 import { connectors, connects, tasks } from 'lib/fixtures/kafkaConnect';
 import { ConnectorAction } from 'generated-sources';
+import { showSuccessAlert } from 'lib/errorHandling';
+
+jest.mock('lib/errorHandling', () => ({
+  ...jest.requireActual('lib/errorHandling'),
+  showSuccessAlert: jest.fn(),
+}));
 
 const clusterName = 'test-cluster';
 const connectName = 'test-connect';
@@ -24,7 +30,10 @@ const connectorProps = {
 };
 
 describe('kafkaConnect hooks', () => {
-  beforeEach(() => fetchMock.restore());
+  beforeEach(() => {
+    fetchMock.restore();
+    jest.clearAllMocks();
+  });
   describe('useConnects', () => {
     it('returns the correct data', async () => {
       const mock = fetchMock.getOnce(connectsPath, connects);
@@ -156,6 +165,72 @@ describe('kafkaConnect hooks', () => {
         });
         await waitFor(() => expect(result.current.isSuccess).toBeTruthy());
         expect(mock.calls()).toHaveLength(1);
+      });
+    });
+
+    describe('approval 202 responses', () => {
+      it('returns parsed 202 payload and suppresses success toast for useUpdateConnectorConfig', async () => {
+        fetchMock.putOnce(`${connectorPath}/config`, {
+          status: 202,
+          body: {
+            code: 4022,
+            message: 'Connector configuration update submitted for approval',
+          },
+        });
+        const { result } = renderHook(
+          () => hooks.useUpdateConnectorConfig(connectorProps),
+          { wrapper: TestQueryClientProvider }
+        );
+        let response: unknown;
+        await act(async () => {
+          response = await result.current.mutateAsync({ config: 1 });
+        });
+        expect(response).toEqual(
+          expect.objectContaining({
+            status: 202,
+            code: 4022,
+          })
+        );
+        expect(showSuccessAlert).not.toHaveBeenCalled();
+      });
+
+      it('returns parsed 202 payload for useUpdateConnectorState and useResetConnectorOffsets', async () => {
+        const action = ConnectorAction.PAUSE;
+        fetchMock.postOnce(`${connectorPath}/action/${action}`, {
+          status: 202,
+          body: {
+            code: 4022,
+            message: 'Connector action submitted for approval',
+          },
+        });
+        const stateHook = renderHook(
+          () => hooks.useUpdateConnectorState(connectorProps),
+          { wrapper: TestQueryClientProvider }
+        );
+        const stateRes = await act(() =>
+          stateHook.result.current.mutateAsync(action)
+        );
+        expect(stateRes).toEqual(
+          expect.objectContaining({ status: 202, code: 4022 })
+        );
+
+        fetchMock.deleteOnce(`${connectorPath}/offsets`, {
+          status: 202,
+          body: {
+            code: 4022,
+            message: 'Connector offset reset submitted for approval',
+          },
+        });
+        const resetHook = renderHook(
+          () => hooks.useResetConnectorOffsets(connectorProps),
+          { wrapper: TestQueryClientProvider }
+        );
+        const resetRes = await act(() =>
+          resetHook.result.current.mutateAsync()
+        );
+        expect(resetRes).toEqual(
+          expect.objectContaining({ status: 202, code: 4022 })
+        );
       });
     });
   });

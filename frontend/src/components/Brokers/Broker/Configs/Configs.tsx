@@ -37,7 +37,7 @@ const Configs: FC = () => {
     value: BrokerConfig['value']
   ) => {
     try {
-      const res: any = await updateBrokerConfigByName.mutateAsync({
+      const res = await updateBrokerConfigByName.mutateAsync({
         name,
         brokerConfigItem: { value },
       });
@@ -47,7 +47,7 @@ const Configs: FC = () => {
         navigate,
         'Broker configuration update submitted to approval queue.'
       );
-    } catch (e: any) {
+    } catch (e: unknown) {
       handleApprovalRedirect(
         e,
         clusterName,

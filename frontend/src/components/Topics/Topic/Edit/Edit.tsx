@@ -1,7 +1,7 @@
 import React from 'react';
 import { useForm, FormProvider } from 'react-hook-form';
 import TopicForm from 'components/Topics/shared/Form/TopicForm';
-import { RouteParamsClusterTopic, clusterApprovalsPath } from 'lib/paths';
+import { RouteParamsClusterTopic } from 'lib/paths';
 import { useNavigate } from 'react-router-dom';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { topicFormValidationSchema } from 'lib/yupExtended';
@@ -20,7 +20,6 @@ import DangerZone from 'components/Topics/Topic/Edit/DangerZone/DangerZone';
 import { ConfigSource } from 'generated-sources';
 import { TopicConfigByName, TopicFormData } from 'lib/interfaces/topic';
 import { handleApprovalRedirect } from 'lib/hooks/api/approvals';
-import { showAlert } from 'lib/errorHandling';
 
 export const TOPIC_EDIT_FORM_DEFAULT_PROPS = {
   partitions: 1,
@@ -79,7 +78,7 @@ const Edit: React.FC = () => {
 
     const newData = Object.fromEntries(filteredDirtyDefaultEntries);
     try {
-      const res: any = await updateTopic.mutateAsync(newData);
+      const res = await updateTopic.mutateAsync(newData);
       if (
         handleApprovalRedirect(
           res,
@@ -91,17 +90,13 @@ const Edit: React.FC = () => {
         return;
       }
       navigate('../');
-    } catch (e: any) {
-      if (
-        handleApprovalRedirect(
-          e,
-          clusterName,
-          navigate,
-          'Topic configuration update submitted to approval queue.'
-        )
-      ) {
-        return;
-      }
+    } catch (e: unknown) {
+      handleApprovalRedirect(
+        e,
+        clusterName,
+        navigate,
+        'Topic configuration update submitted to approval queue.'
+      );
     }
   };
 

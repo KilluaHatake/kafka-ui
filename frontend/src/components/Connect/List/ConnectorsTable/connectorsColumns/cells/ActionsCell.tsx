@@ -1,4 +1,5 @@
 import React, { useContext } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Action,
   ConnectorAction,
@@ -15,6 +16,7 @@ import {
   useResetConnectorOffsets,
   useUpdateConnectorState,
 } from 'lib/hooks/api/kafkaConnect';
+import { handleApprovalRedirect } from 'lib/hooks/api/approvals';
 import { useConfirm } from 'lib/hooks/useConfirm';
 import { useIsMutating } from '@tanstack/react-query';
 import { ActionDropdownItem } from 'components/common/ActionComponent';
@@ -25,6 +27,7 @@ const ActionsCell: React.FC<CellContext<FullConnectorInfo, unknown>> = ({
 }) => {
   const { connect, name, status } = row.original;
   const { clusterName, topicName } = useAppParams<RouteParamsClusterTopic>();
+  const navigate = useNavigate();
   const { isReadOnly } = useContext(ClusterContext);
   const mutationsNumber = useIsMutating();
   const isMutating = mutationsNumber > 0;
@@ -58,29 +61,65 @@ const ActionsCell: React.FC<CellContext<FullConnectorInfo, unknown>> = ({
     );
   };
 
+  const runConnectorStateAction = async (action: ConnectorAction) => {
+    try {
+      const res = await stateMutation.mutateAsync(action);
+      handleApprovalRedirect(
+        res,
+        clusterName,
+        navigate,
+        'Connector action submitted to approval queue.'
+      );
+    } catch (e: unknown) {
+      handleApprovalRedirect(
+        e,
+        clusterName,
+        navigate,
+        'Connector action submitted to approval queue.'
+      );
+    }
+  };
+
   const resumeConnectorHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.RESUME);
+    runConnectorStateAction(ConnectorAction.RESUME);
   const restartConnectorHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.RESTART);
+    runConnectorStateAction(ConnectorAction.RESTART);
 
   const restartAllTasksHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.RESTART_ALL_TASKS);
+    runConnectorStateAction(ConnectorAction.RESTART_ALL_TASKS);
 
   const restartFailedTasksHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.RESTART_FAILED_TASKS);
+    runConnectorStateAction(ConnectorAction.RESTART_FAILED_TASKS);
 
   const pauseConnectorHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.PAUSE);
+    runConnectorStateAction(ConnectorAction.PAUSE);
 
   const stopConnectorHandler = () =>
-    stateMutation.mutateAsync(ConnectorAction.STOP);
+    runConnectorStateAction(ConnectorAction.STOP);
 
   const resetOffsetsHandler = () => {
     confirm(
       <>
         Are you sure you want to reset the <b>{name}</b> connector offsets?
       </>,
-      () => resetConnectorOffsetsMutation.mutateAsync()
+      async () => {
+        try {
+          const res = await resetConnectorOffsetsMutation.mutateAsync();
+          handleApprovalRedirect(
+            res,
+            clusterName,
+            navigate,
+            'Connector offset reset request submitted to approval queue.'
+          );
+        } catch (e: unknown) {
+          handleApprovalRedirect(
+            e,
+            clusterName,
+            navigate,
+            'Connector offset reset request submitted to approval queue.'
+          );
+        }
+      }
     );
   };
 
