@@ -60,6 +60,10 @@ We extend our gratitude to Provectus for their past support in groundbreaking wo
 * **Data Masking** – [Obfuscate sensitive data](https://ui.docs.kafbat.io/configuration/data-masking) in topic messages to enhance privacy and compliance.
 * **API Documentation (Swagger UI)** - Access full API specifications via built-in Swagger UI (can be enabled via `SWAGGER_UI_ENABLED` variable).
 * **MCP Server** - [Model Context Protocol](https://ui.docs.kafbat.io/faq/mcp) Server
+* **Cluster Dataflow Topology Graph** – Visualize topics, consumer groups, Kafka Connect sources/sinks, and DLQ routing edges interactively with filtering and 2-hop lineage focus.
+* **Offset Reset Dry-Run Preview & Lag Velocity** – Preview per-partition skip/reprocess impact before applying consumer offset resets and monitor live consumer lag trends.
+* **DLQ Triage & Selective Replay** – Inspect Connect dead-letter error headers directly on topic messages and preview/replay selected records with header stripping and optional approval gating.
+* **Cluster-Scoped Approval Workflows & Dynamic Connect Builder** – Persist approval queues in compacted Kafka topics (`__kui-approval-requests`), build connector configs from live `ConfigDef` schemas, and export 18 `kafka_connect_*` Prometheus gauges.
 
 
 ## Feature overview
@@ -149,7 +153,7 @@ The info endpoint (build info) is located at `/actuator/info`.
 
 # Configuration options
 
-All environment variables and configuration properties can be found [here](https://ui.docs.kafbat.io/configuration/misc-configuration-properties).
+All environment variables and configuration properties can be found [here](https://ui.docs.kafbat.io/configuration/misc-configuration-properties). To disable the startup/hourly GitHub latest-release lookup (`api.github.com`) in offline or strict-privacy deployments, set `GITHUB_RELEASE_INFO_ENABLED=false` (`github.release.info.enabled: false`).
 
 # Contributing
 
