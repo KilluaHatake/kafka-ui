@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import * as InputStyled from 'components/common/Input/Input.styled';
+import { FormError } from 'components/common/Input/Input.styled';
 import Switch from 'components/common/Switch/Switch';
 import Select from 'components/common/Select/Select';
 import Tooltip from 'components/common/Tooltip/Tooltip';
-import { FormError } from 'components/common/Input/Input.styled';
+
 import * as S from './New.styled';
 
 export interface ConnectorPluginConfigDefinition {
@@ -37,6 +38,16 @@ interface DynamicFormProps {
   onChange: (key: string, value: string | number | boolean) => void;
   disabled?: boolean;
 }
+
+const isBooleanTrue = (val: string | number | boolean): boolean =>
+  val === true || String(val).trim().toLowerCase() === 'true';
+
+const extractSelectValue = (opt: string | { value?: string }): string => {
+  if (typeof opt === 'object' && opt !== null) {
+    return opt.value ?? '';
+  }
+  return opt;
+};
 
 export const DynamicForm: React.FC<DynamicFormProps> = ({
   configs,
@@ -78,7 +89,6 @@ export const DynamicForm: React.FC<DynamicFormProps> = ({
   }, [filteredConfigs]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    // Default open all groups initially
     const initial: Record<string, boolean> = {};
     filteredConfigs.forEach((item) => {
       const groupName = item.definition?.group || 'General Configuration';
@@ -94,17 +104,172 @@ export const DynamicForm: React.FC<DynamicFormProps> = ({
     }));
   };
 
+  const renderFieldInput = (
+    def: ConnectorPluginConfigDefinition,
+    key: string,
+    type: string,
+    currentValue: string | number | boolean,
+    recommended: string[]
+  ) => {
+    const isPassword =
+      type === 'PASSWORD' ||
+      key.toLowerCase().includes('password') ||
+      key.toLowerCase().includes('secret');
+    const stringValue =
+      currentValue !== undefined && currentValue !== null
+        ? String(currentValue)
+        : '';
+
+    if (isPassword) {
+      return (
+        <S.PasswordWrapper>
+          <InputStyled.Input
+            inputSize="M"
+            search={false}
+            type={showSecrets[key] ? 'text' : 'password'}
+            name={key}
+            autoComplete="new-password"
+            placeholder={
+              def.defaultValue
+                ? `Default: ${def.defaultValue}`
+                : 'Enter password / secret'
+            }
+            value={stringValue}
+            disabled={disabled}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              onChange(key, e.target.value)
+            }
+          />
+          <S.PasswordToggleBtn
+            type="button"
+            aria-label={showSecrets[key] ? 'Hide password' : 'Show password'}
+            onClick={() => toggleSecret(key)}
+          >
+            {showSecrets[key] ? 'Hide' : 'Show'}
+          </S.PasswordToggleBtn>
+        </S.PasswordWrapper>
+      );
+    }
+
+    if (type === 'BOOLEAN') {
+      const checked = isBooleanTrue(currentValue);
+      return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Switch
+            name={key}
+            checked={checked}
+            onChange={() => onChange(key, !checked)}
+          />
+          <S.ToggleText $checked={checked}>
+            {checked ? 'true' : 'false'}
+          </S.ToggleText>
+        </div>
+      );
+    }
+
+    if (
+      type === 'INT' ||
+      type === 'LONG' ||
+      type === 'SHORT' ||
+      type === 'DOUBLE'
+    ) {
+      return (
+        <InputStyled.Input
+          inputSize="M"
+          search={false}
+          type="number"
+          step={type === 'DOUBLE' ? 'any' : '1'}
+          name={key}
+          placeholder={
+            def.defaultValue ? `Default: ${def.defaultValue}` : undefined
+          }
+          value={stringValue}
+          disabled={disabled}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            const val = e.target.value;
+            if (val === '') {
+              onChange(key, '');
+              return;
+            }
+            const num = Number(val);
+            onChange(key, Number.isNaN(num) ? val : num);
+          }}
+        />
+      );
+    }
+
+    if (type === 'LIST') {
+      return (
+        <InputStyled.Input
+          inputSize="M"
+          search={false}
+          type="text"
+          name={key}
+          placeholder={
+            def.defaultValue
+              ? `Default: ${def.defaultValue}`
+              : 'Comma-separated values (e.g. val1, val2)'
+          }
+          value={stringValue}
+          disabled={disabled}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+            onChange(key, e.target.value)
+          }
+        />
+      );
+    }
+
+    if (recommended.length > 0) {
+      return (
+        <Select<string | { value?: string }>
+          selectSize="M"
+          name={key}
+          disabled={disabled}
+          value={stringValue}
+          options={recommended.map((v) => ({
+            value: String(v),
+            label: String(v),
+          }))}
+          onChange={(opt) => onChange(key, extractSelectValue(opt))}
+        />
+      );
+    }
+
+    return (
+      <InputStyled.Input
+        inputSize="M"
+        search={false}
+        type="text"
+        name={key}
+        placeholder={
+          def.defaultValue ? `Default: ${def.defaultValue}` : undefined
+        }
+        value={stringValue}
+        disabled={disabled}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+          onChange(key, e.target.value)
+        }
+      />
+    );
+  };
+
   const renderField = (item: ConnectorPluginConfigItem) => {
     const def = item.definition;
-    if (!def || !def.name || def.name === 'name' || def.name === 'connector.class') return null;
+    if (
+      !def ||
+      !def.name ||
+      def.name === 'name' ||
+      def.name === 'connector.class'
+    ) {
+      return null;
+    }
 
     const key = def.name;
     const type = def.type?.toUpperCase() || 'STRING';
-    const currentValue = values[key] !== undefined ? values[key] : (def.defaultValue ?? '');
+    const currentValue =
+      values[key] !== undefined ? values[key] : (def.defaultValue ?? '');
     const errors = item.value?.errors;
     const recommended = item.value?.recommendedValues || [];
-
-    const isPassword = type === 'PASSWORD' || key.toLowerCase().includes('password') || key.toLowerCase().includes('secret');
 
     return (
       <S.FieldWrapper key={key}>
@@ -119,92 +284,7 @@ export const DynamicForm: React.FC<DynamicFormProps> = ({
           )}
         </S.LabelRow>
 
-        {isPassword ? (
-          <S.PasswordWrapper>
-            <InputStyled.Input
-              inputSize="M"
-              search={false}
-              type={showSecrets[key] ? 'text' : 'password'}
-              name={key}
-              autoComplete="new-password"
-              placeholder={def.defaultValue ? `Default: ${def.defaultValue}` : 'Enter password / secret'}
-              value={String(currentValue)}
-              disabled={disabled}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(key, e.target.value)}
-            />
-            <S.PasswordToggleBtn
-              type="button"
-              aria-label={showSecrets[key] ? 'Hide password' : 'Show password'}
-              onClick={() => toggleSecret(key)}
-            >
-              {showSecrets[key] ? 'Hide' : 'Show'}
-            </S.PasswordToggleBtn>
-          </S.PasswordWrapper>
-        ) : type === 'BOOLEAN' ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Switch
-              name={key}
-              checked={String(currentValue).toLowerCase() === 'true' || Boolean(currentValue)}
-              onChange={() => {
-                const currentBool = String(currentValue).toLowerCase() === 'true' || Boolean(currentValue);
-                onChange(key, !currentBool);
-              }}
-            />
-            <S.ToggleText $checked={String(currentValue).toLowerCase() === 'true' || Boolean(currentValue)}>
-              {String(currentValue).toLowerCase() === 'true' ? 'true' : 'false'}
-            </S.ToggleText>
-          </div>
-        ) : type === 'INT' || type === 'LONG' || type === 'SHORT' || type === 'DOUBLE' ? (
-          <InputStyled.Input
-            inputSize="M"
-            search={false}
-            type="number"
-            step={type === 'DOUBLE' ? 'any' : '1'}
-            name={key}
-            placeholder={def.defaultValue ? `Default: ${def.defaultValue}` : undefined}
-            value={currentValue !== undefined && currentValue !== null ? String(currentValue) : ''}
-            disabled={disabled}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-              const val = e.target.value;
-              const num = Number(val);
-              onChange(key, val === '' ? '' : Number.isNaN(num) ? val : num);
-            }}
-          />
-        ) : type === 'LIST' ? (
-          <InputStyled.Input
-            inputSize="M"
-            search={false}
-            type="text"
-            name={key}
-            placeholder={def.defaultValue ? `Default: ${def.defaultValue}` : 'Comma-separated values (e.g. val1, val2)'}
-            value={currentValue !== undefined && currentValue !== null ? String(currentValue) : ''}
-            disabled={disabled}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(key, e.target.value)}
-          />
-        ) : recommended.length > 0 ? (
-          <Select
-            selectSize="M"
-            name={key}
-            disabled={disabled}
-            value={String(currentValue)}
-            options={recommended.map((v) => ({ value: String(v), label: String(v) }))}
-            onChange={(opt: any) => {
-              const val = typeof opt === 'object' && opt !== null ? opt.value : opt;
-              onChange(key, val);
-            }}
-          />
-        ) : (
-          <InputStyled.Input
-            inputSize="M"
-            search={false}
-            type="text"
-            name={key}
-            placeholder={def.defaultValue ? `Default: ${def.defaultValue}` : undefined}
-            value={currentValue !== undefined && currentValue !== null ? String(currentValue) : ''}
-            disabled={disabled}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(key, e.target.value)}
-          />
-        )}
+        {renderFieldInput(def, key, type, currentValue, recommended)}
 
         {def.documentation && !def.displayName && (
           <S.HelperText>{def.documentation}</S.HelperText>
@@ -212,8 +292,8 @@ export const DynamicForm: React.FC<DynamicFormProps> = ({
 
         {errors && errors.length > 0 && (
           <FormError>
-            {errors.map((err, idx) => (
-              <div key={idx}>{err}</div>
+            {errors.map((err) => (
+              <div key={err}>{err}</div>
             ))}
           </FormError>
         )}
@@ -228,13 +308,13 @@ export const DynamicForm: React.FC<DynamicFormProps> = ({
         return (
           <S.GroupCard key={groupName}>
             <S.GroupHeader onClick={() => toggleGroup(groupName)}>
-              <span>{groupName} ({items.length})</span>
+              <span>
+                {groupName} ({items.length})
+              </span>
               <span>{isOpen ? '▲' : '▼'}</span>
             </S.GroupHeader>
             {isOpen && (
-              <S.GroupContent>
-                {items.map(renderField)}
-              </S.GroupContent>
+              <S.GroupContent>{items.map(renderField)}</S.GroupContent>
             )}
           </S.GroupCard>
         );

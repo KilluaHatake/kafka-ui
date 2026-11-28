@@ -7,7 +7,6 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import {
   clusterConnectConnectorPath,
   clusterConnectorsPath,
-  clusterApprovalsPath,
   ClusterNameRoute,
 } from 'lib/paths';
 import { showAlert } from 'lib/errorHandling';
@@ -27,8 +26,23 @@ import {
 } from 'lib/hooks/api/kafkaConnect';
 import { Connect, SchemaType } from 'generated-sources';
 import ResourcePageHeading from 'components/common/ResourcePageHeading/ResourcePageHeading';
-import DynamicForm, { ConnectorPluginConfigItem } from './DynamicForm';
+
+import { DynamicForm, ConnectorPluginConfigItem } from './DynamicForm';
 import * as S from './New.styled';
+
+const extractSelectValue = (val: string | { value?: string }): string => {
+  if (typeof val === 'object' && val !== null) {
+    return val.value ?? '';
+  }
+  return val;
+};
+
+const getPluginClassName = (plugin: object): string => {
+  const found = Object.entries(plugin).find(
+    ([key]) => key === '_class' || key === 'class'
+  )?.[1];
+  return typeof found === 'string' ? found : '';
+};
 
 const validationSchema = yup.object().shape({
   name: yup.string().required(),
@@ -51,8 +65,12 @@ const New: React.FC = () => {
 
   const [selectedConnect, setSelectedConnect] = useState<string>('');
   const [selectedPlugin, setSelectedPlugin] = useState<string>('');
-  const [pluginConfigs, setPluginConfigs] = useState<ConnectorPluginConfigItem[]>([]);
-  const [formConfigValues, setFormConfigValues] = useState<Record<string, string | number | boolean>>({});
+  const [pluginConfigs, setPluginConfigs] = useState<
+    ConnectorPluginConfigItem[]
+  >([]);
+  const [formConfigValues, setFormConfigValues] = useState<
+    Record<string, string | number | boolean>
+  >({});
   const [viewMode, setViewMode] = useState<'form' | 'json'>('form');
 
   const methods = useForm<FormValues>({
@@ -73,7 +91,6 @@ const New: React.FC = () => {
     setValue,
   } = methods;
 
-  // Initialize connectName from connects list
   useEffect(() => {
     if (connects && connects.length > 0 && !selectedConnect) {
       const initialConnect = connects[0].name;
@@ -82,11 +99,8 @@ const New: React.FC = () => {
     }
   }, [connects, selectedConnect, setValue]);
 
-  // Query plugins for the selected connect cluster
-  const { data: plugins = [], isLoading: isPluginsLoading } = useConnectorPlugins(
-    clusterName,
-    selectedConnect
-  );
+  const { data: plugins = [], isLoading: isPluginsLoading } =
+    useConnectorPlugins(clusterName, selectedConnect);
 
   const handleConnectChange = (newConnect: string) => {
     setSelectedConnect(newConnect);
@@ -108,9 +122,10 @@ const New: React.FC = () => {
       });
 
       if (validationResponse && validationResponse.configs) {
-        setPluginConfigs(validationResponse.configs as ConnectorPluginConfigItem[]);
+        setPluginConfigs(
+          validationResponse.configs as ConnectorPluginConfigItem[]
+        );
 
-        // Extract default values from definitions
         const initialValues: Record<string, string | number | boolean> = {
           'connector.class': pluginClass,
         };
@@ -132,7 +147,6 @@ const New: React.FC = () => {
           }
         });
 
-        // Merge any existing raw configs if already present
         try {
           const existingRaw = getValues().config;
           if (existingRaw && existingRaw.trim()) {
@@ -151,11 +165,13 @@ const New: React.FC = () => {
         }
 
         setFormConfigValues(initialValues);
-        setValue('config', JSON.stringify(initialValues, null, 2), { shouldDirty: true, shouldValidate: true });
+        setValue('config', JSON.stringify(initialValues, null, 2), {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
         setViewMode('form');
       }
     } catch {
-      // Fallback: populate basic config
       const fallbackConfig: Record<string, string | number | boolean> = {
         'connector.class': pluginClass,
       };
@@ -163,17 +179,26 @@ const New: React.FC = () => {
         fallbackConfig.name = getValues().name;
       }
       setFormConfigValues(fallbackConfig);
-      setValue('config', JSON.stringify(fallbackConfig, null, 2), { shouldDirty: true, shouldValidate: true });
+      setValue('config', JSON.stringify(fallbackConfig, null, 2), {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
     }
   };
 
-  const handleFormFieldChange = (key: string, value: string | number | boolean) => {
+  const handleFormFieldChange = (
+    key: string,
+    value: string | number | boolean
+  ) => {
     const updatedValues = {
       ...formConfigValues,
       [key]: value,
     };
     setFormConfigValues(updatedValues);
-    setValue('config', JSON.stringify(updatedValues, null, 2), { shouldDirty: true, shouldValidate: true });
+    setValue('config', JSON.stringify(updatedValues, null, 2), {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
   };
 
   const handleSwitchMode = (mode: 'form' | 'json') => {
@@ -184,9 +209,15 @@ const New: React.FC = () => {
           const parsed = JSON.parse(rawJson);
           if (typeof parsed === 'object' && parsed !== null) {
             if (parsed.name && typeof parsed.name === 'string') {
-              setValue('name', parsed.name, { shouldDirty: true, shouldValidate: true });
+              setValue('name', parsed.name, {
+                shouldDirty: true,
+                shouldValidate: true,
+              });
             }
-            if (parsed['connector.class'] && typeof parsed['connector.class'] === 'string') {
+            if (
+              parsed['connector.class'] &&
+              typeof parsed['connector.class'] === 'string'
+            ) {
               setSelectedPlugin(parsed['connector.class']);
             }
             setFormConfigValues(parsed);
@@ -202,7 +233,7 @@ const New: React.FC = () => {
       }
     } else if (mode === 'json') {
       const currentName = getValues().name;
-      const jsonConfig: Record<string, any> = {
+      const jsonConfig: Record<string, unknown> = {
         ...(currentName ? { name: currentName } : {}),
         ...(selectedPlugin ? { 'connector.class': selectedPlugin } : {}),
         ...formConfigValues,
@@ -219,12 +250,12 @@ const New: React.FC = () => {
   const onSubmit = async (values: FormValues) => {
     try {
       const rawConfig = values.config?.trim() || '';
-      const baseConfig =
-        viewMode === 'form' && Object.keys(formConfigValues).length > 0
-          ? formConfigValues
-          : rawConfig
-          ? JSON.parse(rawConfig)
-          : {};
+      let baseConfig: Record<string, string | number | boolean> = {};
+      if (viewMode === 'form' && Object.keys(formConfigValues).length > 0) {
+        baseConfig = formConfigValues;
+      } else if (rawConfig) {
+        baseConfig = JSON.parse(rawConfig);
+      }
 
       const connectorClass =
         baseConfig['connector.class'] || selectedPlugin || undefined;
@@ -236,7 +267,7 @@ const New: React.FC = () => {
         ...(connectorClass ? { 'connector.class': connectorClass } : {}),
       };
 
-      const connector: any = await mutation.createResource({
+      const connector = await mutation.createResource({
         connectName: values.connectName || selectedConnect,
         newConnector: {
           name: connectorName,
@@ -255,7 +286,12 @@ const New: React.FC = () => {
         return;
       }
 
-      if (connector?.connect && connector?.name) {
+      if (
+        connector &&
+        'connect' in connector &&
+        connector.connect &&
+        connector.name
+      ) {
         navigate(
           clusterConnectConnectorPath(
             clusterName,
@@ -264,17 +300,13 @@ const New: React.FC = () => {
           )
         );
       }
-    } catch (e: any) {
-      if (
-        handleApprovalRedirect(
-          e,
-          clusterName,
-          navigate,
-          'Connector creation request submitted to approval queue.'
-        )
-      ) {
-        return;
-      }
+    } catch (e: unknown) {
+      handleApprovalRedirect(
+        e,
+        clusterName,
+        navigate,
+        'Connector creation request submitted to approval queue.'
+      );
     }
   };
 
@@ -284,7 +316,7 @@ const New: React.FC = () => {
   }));
 
   const pluginOptions = plugins.map((plugin) => {
-    const className = plugin._class || (plugin as any).class || '';
+    const className = getPluginClassName(plugin);
     return {
       value: className,
       label: className,
@@ -304,14 +336,11 @@ const New: React.FC = () => {
       >
         <S.Filed $hidden={connects?.length <= 1}>
           <Heading level={3}>Connect *</Heading>
-          <Select
+          <Select<string | { value?: string }>
             selectSize="M"
             name="connectName"
             disabled={isSubmitting}
-            onChange={(val: any) => {
-              const selectedVal = typeof val === 'object' && val !== null ? val.value : val;
-              handleConnectChange(selectedVal);
-            }}
+            onChange={(val) => handleConnectChange(extractSelectValue(val))}
             value={selectedConnect}
             minWidth="100%"
             options={connectOptions}
@@ -323,15 +352,18 @@ const New: React.FC = () => {
 
         <div>
           <Heading level={3}>Connector Plugin *</Heading>
-          <Select
+          <Select<string | { value?: string }>
             selectSize="M"
             name="pluginName"
-            disabled={isSubmitting || isPluginsLoading || pluginOptions.length === 0}
-            placeholder={isPluginsLoading ? 'Loading plugins...' : 'Select connector plugin'}
-            onChange={(val: any) => {
-              const selectedVal = typeof val === 'object' && val !== null ? val.value : val;
-              handlePluginChange(selectedVal);
-            }}
+            disabled={
+              isSubmitting || isPluginsLoading || pluginOptions.length === 0
+            }
+            placeholder={
+              isPluginsLoading
+                ? 'Loading plugins...'
+                : 'Select connector plugin'
+            }
+            onChange={(val) => handlePluginChange(extractSelectValue(val))}
             value={selectedPlugin}
             minWidth="100%"
             options={pluginOptions}

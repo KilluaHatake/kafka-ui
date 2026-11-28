@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Modal from 'components/common/Modal/Modal';
 import { Button } from 'components/common/Button/Button';
 import { ApprovalRequest } from 'lib/hooks/api/approvals';
+
 import * as S from './Approvals.styled';
 
 interface Props {
@@ -48,7 +49,8 @@ const RejectModal: React.FC<Props> = ({
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <p style={{ margin: 0, fontSize: '14px' }}>
-          Please provide a reason for rejecting this change request. The requester will be able to see this reason.
+          Please provide a reason for rejecting this change request. The
+          requester will be able to see this reason.
         </p>
         <S.Textarea
           placeholder="e.g. Memory limits too low, invalid topic naming convention..."

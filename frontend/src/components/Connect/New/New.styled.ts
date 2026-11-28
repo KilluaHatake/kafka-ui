@@ -40,7 +40,9 @@ export const ModeButton = styled.button<{ $active: boolean }>`
   cursor: pointer;
   border: none;
   background-color: ${({ $active, theme }) =>
-    $active ? theme.button.primary.backgroundColor.normal : theme.select.backgroundColor.normal};
+    $active
+      ? theme.button.primary.backgroundColor.normal
+      : theme.select.backgroundColor.normal};
   color: ${({ $active, theme }) =>
     $active ? theme.button.primary.color.normal : theme.heading.base.color};
   transition: background-color 0.15s ease-in-out;
@@ -112,7 +114,7 @@ export const ToggleText = styled.span<{ $checked?: boolean }>`
   font-weight: 600;
   color: ${({ $checked, theme }) =>
     $checked
-      ? (theme.tag?.textColor?.green || '#22c55e')
+      ? theme.tag?.textColor?.green || '#22c55e'
       : theme.table.th.color.normal};
 `;
 

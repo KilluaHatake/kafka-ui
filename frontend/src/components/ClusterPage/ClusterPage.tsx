@@ -45,7 +45,7 @@ const ClusterPage: React.FC = () => {
   const { clusterName } = useAppParams<ClusterNameRoute>();
   const appInfo = React.useContext(GlobalSettingsContext);
   const permissionsQuery = useApprovalPermissions(clusterName);
-  const canViewApprovals = permissionsQuery?.data ? permissionsQuery.data.canViewApprovals !== false : true;
+  const canViewApprovals = Boolean(permissionsQuery?.data?.canViewApprovals);
 
   const { data, isFetched } = useClusters();
   const contextValue = React.useMemo(() => {

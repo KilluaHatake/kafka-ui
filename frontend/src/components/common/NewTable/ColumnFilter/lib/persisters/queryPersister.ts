@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from 'react';
 import {
   ColumnDef,
   ColumnFilter,
@@ -7,9 +8,8 @@ import { useSearchParams } from 'react-router-dom';
 import {
   FilterableColumnDef,
   KafbatFilterVariant,
-} from '../../types';
-import { getFilterableColumns } from '../getFilterableColumns';
-import { useCallback, useMemo } from 'react';
+} from 'components/common/NewTable/ColumnFilter/types';
+import { getFilterableColumns } from 'components/common/NewTable/ColumnFilter/lib/getFilterableColumns';
 
 import { Persister } from './types';
 

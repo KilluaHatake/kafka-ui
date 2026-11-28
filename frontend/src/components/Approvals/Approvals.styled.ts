@@ -141,14 +141,16 @@ export const InfoItem = styled.div`
     color: ${({ theme }) => theme.table.th.color.normal};
   }
 
-  span:last-child:not([role="status"]) {
+  span:last-child:not([role='status']) {
     font-size: 14px;
     color: ${({ theme }) => theme.heading.base.color};
     font-weight: 500;
   }
 `;
 
-export const StatusBadge = styled.span.attrs({ role: 'status' })<{ $status: string }>`
+export const StatusBadge = styled.span.attrs({ role: 'status' })<{
+  $status: string;
+}>`
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -202,7 +204,8 @@ export const DiffContainer = styled.div`
   .ace_editor,
   .ace-tomorrow,
   .ace_scroller {
-    background-color: ${({ theme }) => theme.default.backgroundColor} !important;
+    background-color: ${({ theme }) =>
+      theme.default.backgroundColor} !important;
   }
 
   .ace_gutter {
@@ -214,6 +217,21 @@ export const DiffContainer = styled.div`
   .ace_line,
   .ace_content {
     color: ${({ theme }) => theme.default.color.normal} !important;
+  }
+`;
+
+export const TargetButton = styled.button`
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+
+  &:hover {
+    text-decoration: underline;
   }
 `;
 

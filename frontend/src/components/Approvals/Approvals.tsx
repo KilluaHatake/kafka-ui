@@ -14,6 +14,7 @@ import {
   ApprovalStatus,
   ApprovalTargetType,
 } from 'lib/hooks/api/approvals';
+
 import * as S from './Approvals.styled';
 import ApprovalDetailsModal from './ApprovalDetailsModal';
 import RejectModal from './RejectModal';
@@ -49,26 +50,34 @@ const Approvals: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<string>('');
 
-  const [selectedRequest, setSelectedRequest] = useState<ApprovalRequest | null>(null);
+  const [selectedRequest, setSelectedRequest] =
+    useState<ApprovalRequest | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
-  const [rejectRequestTarget, setRejectRequestTarget] = useState<ApprovalRequest | null>(null);
+  const [rejectRequestTarget, setRejectRequestTarget] =
+    useState<ApprovalRequest | null>(null);
   const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const permissionsQuery = useApprovalPermissions(clusterName);
   const permissions = permissionsQuery?.data;
-  // Fail-closed: default to no approval privileges until the server confirms
-  // them. Previously these defaulted to true, which surfaced an enabled Approve
-  // button and settings controls to users whose privileges couldn't be resolved.
+  // Fail-closed: default to no approval privileges until the server confirms them.
   const canApprove = permissions?.canApprove ?? false;
-  const canManageWorkflowSettings = permissions
-    ? permissions.canManageWorkflowSettings !== false
-    : false;
+  const canViewApprovals = Boolean(
+    permissions?.canViewApprovals ?? permissions?.canApprove
+  );
+  const canManageWorkflowSettings = Boolean(
+    permissions?.canManageWorkflowSettings ?? permissions?.canApprove
+  );
 
-  const { data: requests = [], isLoading, refetch } = useApprovals(
+  const {
+    data: requests = [],
+    isLoading,
+    refetch,
+  } = useApprovals(
     clusterName,
     (statusFilter as ApprovalStatus) || undefined,
-    (typeFilter as ApprovalTargetType) || undefined
+    (typeFilter as ApprovalTargetType) || undefined,
+    canViewApprovals
   );
 
   const approveMutation = useApproveRequest(clusterName);
@@ -96,7 +105,8 @@ const Approvals: React.FC = () => {
         <b>{req.targetName}</b>?
         <br />
         <span style={{ fontSize: '12px', opacity: 0.8 }}>
-          This will remove the request from the queue so you can raise a fresh request with changes.
+          This will remove the request from the queue so you can raise a fresh
+          request with changes.
         </span>
       </>,
       async () => {
@@ -128,7 +138,8 @@ const Approvals: React.FC = () => {
         <div>
           <S.Title>Approval Requests</S.Title>
           <S.Subtitle>
-            Cluster: <strong>{clusterName}</strong> • {pendingCount} Pending Change{pendingCount === 1 ? '' : 's'}
+            Cluster: <strong>{clusterName}</strong> • {pendingCount} Pending
+            Change{pendingCount === 1 ? '' : 's'}
           </S.Subtitle>
         </div>
         <S.HeaderActions>
@@ -141,11 +152,7 @@ const Approvals: React.FC = () => {
               Workflow Settings
             </Button>
           )}
-          <Button
-            buttonType="primary"
-            buttonSize="M"
-            onClick={() => refetch()}
-          >
+          <Button buttonType="primary" buttonSize="M" onClick={() => refetch()}>
             Refresh
           </Button>
         </S.HeaderActions>
@@ -182,7 +189,9 @@ const Approvals: React.FC = () => {
             <option value="CONNECTOR_ACTION">Connector State Action</option>
             <option value="BROKER_CONFIG_UPDATE">Broker Config Update</option>
             <option value="CONSUMER_GROUP_DELETE">Delete Consumer Group</option>
-            <option value="CONNECTOR_RESET_OFFSETS">Reset Connector Offsets</option>
+            <option value="CONNECTOR_RESET_OFFSETS">
+              Reset Connector Offsets
+            </option>
           </select>
         </S.FilterItem>
       </S.Filters>
@@ -207,23 +216,33 @@ const Approvals: React.FC = () => {
               {requests.length === 0 ? (
                 <tr>
                   <td colSpan={7}>
-                    <S.EmptyState>No approval requests found matching the filter.</S.EmptyState>
+                    <S.EmptyState>
+                      No approval requests found matching the filter.
+                    </S.EmptyState>
                   </td>
                 </tr>
               ) : (
                 requests.map((req) => (
                   <tr key={req.id}>
                     <td>
-                      <strong style={{ cursor: 'pointer' }} onClick={() => { setSelectedRequest(req); setIsDetailsOpen(true); }}>
+                      <S.TargetButton
+                        type="button"
+                        onClick={() => {
+                          setSelectedRequest(req);
+                          setIsDetailsOpen(true);
+                        }}
+                      >
                         {req.targetName}
-                      </strong>
+                      </S.TargetButton>
                     </td>
                     <td>{formatType(req.type)}</td>
                     <td>{req.connectName || 'Cluster'}</td>
                     <td>{req.requesterEmail}</td>
                     <td>{new Date(req.createdAt).toLocaleString()}</td>
                     <td>
-                      <S.StatusBadge $status={req.status}>{req.status}</S.StatusBadge>
+                      <S.StatusBadge $status={req.status}>
+                        {req.status}
+                      </S.StatusBadge>
                     </td>
                     <td>
                       <S.ActionGroup>

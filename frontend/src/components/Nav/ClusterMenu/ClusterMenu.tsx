@@ -52,7 +52,7 @@ const ClusterMenu: FC<ClusterMenuProps> = ({
   };
 
   const permissionsQuery = useApprovalPermissions(name);
-  const canViewApprovals = permissionsQuery?.data ? permissionsQuery.data.canViewApprovals !== false : true;
+  const canViewApprovals = Boolean(permissionsQuery?.data?.canViewApprovals);
 
   const approvalsQuery = useApprovals(
     name,
@@ -141,7 +141,9 @@ const ClusterMenu: FC<ClusterMenuProps> = ({
             <MenuItem
               isActive={getIsMenuItemActive(clusterApprovalsPath(name))}
               to={clusterApprovalsPath(name)}
-              title={pendingCount > 0 ? `Approvals (${pendingCount})` : 'Approvals'}
+              title={
+                pendingCount > 0 ? `Approvals (${pendingCount})` : 'Approvals'
+              }
             />
           )}
         </S.List>

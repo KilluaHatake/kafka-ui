@@ -10,6 +10,7 @@ import {
   useDeleteApproval,
   useApprovalPermissions,
   useApprovalSettings,
+  useUpdateApprovalSettings,
   ApprovalRequest,
 } from 'lib/hooks/api/approvals';
 
@@ -17,18 +18,31 @@ jest.mock('lib/hooks/api/approvals', () => ({
   useApprovals: jest.fn(),
   useApproveRequest: jest.fn(),
   useRejectRequest: jest.fn(),
-  useDeleteApproval: jest.fn(() => ({ mutate: jest.fn(), mutateAsync: jest.fn(), isPending: false })),
-  useApprovalPermissions: jest.fn(() => ({ data: { username: 'test-user', roles: ['Architect'], canApprove: true } })),
+  useDeleteApproval: jest.fn(() => ({
+    mutate: jest.fn(),
+    mutateAsync: jest.fn(),
+    isPending: false,
+  })),
+  useApprovalPermissions: jest.fn(() => ({
+    data: { username: 'test-user', roles: ['Architect'], canApprove: true },
+  })),
   useApprovalSettings: jest.fn(),
-  useUpdateApprovalSettings: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
+  useUpdateApprovalSettings: jest.fn(() => ({
+    mutate: jest.fn(),
+    isPending: false,
+  })),
 }));
 
-jest.mock('components/common/DiffViewer/DiffViewer', () => ({ value }: { value: [string, string] }) => (
-  <div data-testid="diff-viewer">
-    <div data-testid="diff-old">{value[0]}</div>
-    <div data-testid="diff-new">{value[1]}</div>
-  </div>
-));
+jest.mock(
+  'components/common/DiffViewer/DiffViewer',
+  () =>
+    ({ value }: { value: [string, string] }) => (
+      <div data-testid="diff-viewer">
+        <div data-testid="diff-old">{value[0]}</div>
+        <div data-testid="diff-new">{value[1]}</div>
+      </div>
+    )
+);
 
 const mockRequests: ApprovalRequest[] = [
   {
@@ -41,8 +55,16 @@ const mockRequests: ApprovalRequest[] = [
     status: 'PENDING',
     createdAt: '2026-10-22T10:00:00Z',
     updatedAt: '2026-10-22T10:00:00Z',
-    newConfig: { 'cleanup.policy': 'compact', 'ssl.keystore.password': 'cleartext-secret' },
-    metadata: { 'api.token': 'secret-token' },
+    newConfig: {
+      'cleanup.policy': 'compact',
+      'key.converter': 'org.apache.kafka.connect.json.JsonConverter',
+      'ssl.keystore.password': 'cleartext-secret',
+    },
+    metadata: {
+      'api.token': 'secret-token',
+      'api.key': 'top-secret-key',
+      author: 'platform-team',
+    },
   },
   {
     id: 'req-2',
@@ -63,6 +85,7 @@ const mockRequests: ApprovalRequest[] = [
 describe('Approvals Page', () => {
   const mockApproveMutate = jest.fn();
   const mockRejectMutate = jest.fn();
+  const mockUpdateSettingsMutate = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -90,8 +113,19 @@ describe('Approvals Page', () => {
     });
 
     (useApprovalPermissions as jest.Mock).mockReturnValue({
-      data: { username: 'test-user', roles: ['Architect'], canApprove: true },
+      data: {
+        username: 'test-user',
+        roles: ['Architect'],
+        canApprove: true,
+        canViewApprovals: true,
+        canManageWorkflowSettings: true,
+      },
       isLoading: false,
+    });
+
+    (useUpdateApprovalSettings as jest.Mock).mockReturnValue({
+      mutate: mockUpdateSettingsMutate,
+      isPending: false,
     });
 
     (useApprovalSettings as jest.Mock).mockReturnValue({
@@ -143,16 +177,30 @@ describe('Approvals Page', () => {
   it('opens details modal when clicking Diff / Details and masks sensitive credentials', () => {
     renderComponent();
 
-    const diffButtons = screen.getAllByRole('button', { name: 'Diff / Details' });
+    const diffButtons = screen.getAllByRole('button', {
+      name: 'Diff / Details',
+    });
     fireEvent.click(diffButtons[0]);
 
     expect(screen.getByText('Current Configuration')).toBeInTheDocument();
     expect(screen.getByText('Proposed Configuration')).toBeInTheDocument();
     expect(screen.getByTestId('diff-viewer')).toBeInTheDocument();
-    expect(screen.getByTestId('diff-new')).toHaveTextContent('"ssl.keystore.password": "******"');
+    expect(screen.getByTestId('diff-new')).toHaveTextContent(
+      '"ssl.keystore.password": "******"'
+    );
+    expect(screen.getByTestId('diff-new')).toHaveTextContent(
+      '"key.converter": "org.apache.kafka.connect.json.JsonConverter"'
+    );
     expect(screen.queryByText('cleartext-secret')).not.toBeInTheDocument();
-    expect(screen.getByText(/"api\.token":\s*"\*\*\*\*\*\*"/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/"api\.token":\s*"\*\*\*\*\*\*"/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/"api\.key":\s*"\*\*\*\*\*\*"/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/"author":\s*"platform-team"/)).toBeInTheDocument();
     expect(screen.queryByText('secret-token')).not.toBeInTheDocument();
+    expect(screen.queryByText('top-secret-key')).not.toBeInTheDocument();
   });
 
   it('opens reject modal and confirms rejection', () => {
@@ -161,12 +209,20 @@ describe('Approvals Page', () => {
     const rejectBtn = screen.getByRole('button', { name: 'Reject' });
     fireEvent.click(rejectBtn);
 
-    expect(screen.getByText(/Please provide a reason for rejecting/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Please provide a reason for rejecting/)
+    ).toBeInTheDocument();
 
-    const reasonInput = screen.getByPlaceholderText(/e\.g\. Memory limits too low/);
-    fireEvent.change(reasonInput, { target: { value: 'Invalid topic cleanup policy' } });
+    const reasonInput = screen.getByPlaceholderText(
+      /e\.g\. Memory limits too low/
+    );
+    fireEvent.change(reasonInput, {
+      target: { value: 'Invalid topic cleanup policy' },
+    });
 
-    const confirmBtn = screen.getByRole('button', { name: 'Confirm Rejection' });
+    const confirmBtn = screen.getByRole('button', {
+      name: 'Confirm Rejection',
+    });
     fireEvent.click(confirmBtn);
 
     expect(mockRejectMutate).toHaveBeenCalledWith(
@@ -188,7 +244,9 @@ describe('Approvals Page', () => {
     expect(approveBtn).toBeDisabled();
 
     // Instead of Reject, Delete button should be displayed
-    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Reject' })
+    ).not.toBeInTheDocument();
     const deleteBtn = screen.getByRole('button', { name: 'Delete' });
     expect(deleteBtn).toBeInTheDocument();
   });
@@ -206,6 +264,31 @@ describe('Approvals Page', () => {
 
     renderComponent();
 
-    expect(screen.queryByRole('button', { name: 'Workflow Settings' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Workflow Settings' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('allows typing trailing commas in ApprovalSettingsModal role inputs without stripping', () => {
+    renderComponent();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Workflow Settings' }));
+
+    const approverInput = screen.getByLabelText(
+      /Approver Roles/
+    ) as HTMLInputElement;
+    fireEvent.change(approverInput, {
+      target: { value: 'Architect, Developer, ' },
+    });
+    expect(approverInput.value).toBe('Architect, Developer, ');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+
+    expect(mockUpdateSettingsMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        approverRoles: ['Architect', 'Developer'],
+      }),
+      expect.any(Object)
+    );
   });
 });

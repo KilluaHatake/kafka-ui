@@ -142,9 +142,11 @@ describe('New', () => {
         data: mockPlugins,
         isLoading: false,
       }));
-      (useValidateConnectorPluginConfig as jest.Mock).mockImplementation(() => ({
-        mutateAsync: jest.fn().mockResolvedValue(mockValidation),
-      }));
+      (useValidateConnectorPluginConfig as jest.Mock).mockImplementation(
+        () => ({
+          mutateAsync: jest.fn().mockResolvedValue(mockValidation),
+        })
+      );
     });
 
     it('populates raw JSON editor with form values when switching to raw JSON', async () => {
@@ -160,7 +162,9 @@ describe('New', () => {
       });
       await act(async () => {
         fireEvent.click(
-          screen.getByText('org.apache.kafka.connect.file.FileStreamSinkConnector')
+          screen.getByText(
+            'org.apache.kafka.connect.file.FileStreamSinkConnector'
+          )
         );
       });
 
@@ -181,13 +185,16 @@ describe('New', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Raw JSON' }));
       });
 
-      const jsonTextarea = screen.getByPlaceholderText('json') as HTMLTextAreaElement;
+      const jsonTextarea = screen.getByPlaceholderText(
+        'json'
+      ) as HTMLTextAreaElement;
       expect(jsonTextarea).toBeInTheDocument();
       const parsedJson = JSON.parse(jsonTextarea.value);
       expect(parsedJson).toEqual(
         expect.objectContaining({
           name: 'my-sink-connector',
-          'connector.class': 'org.apache.kafka.connect.file.FileStreamSinkConnector',
+          'connector.class':
+            'org.apache.kafka.connect.file.FileStreamSinkConnector',
           file: 'default.txt',
           topics: 'orders-topic',
         })
@@ -212,7 +219,9 @@ describe('New', () => {
       });
       await act(async () => {
         fireEvent.click(
-          screen.getByText('org.apache.kafka.connect.file.FileStreamSinkConnector')
+          screen.getByText(
+            'org.apache.kafka.connect.file.FileStreamSinkConnector'
+          )
         );
       });
 
@@ -224,10 +233,12 @@ describe('New', () => {
       const jsonTextarea = screen.getByPlaceholderText('json');
       const customConfig = {
         name: 'custom-connector',
-        'connector.class': 'org.apache.kafka.connect.file.FileStreamSinkConnector',
+        'connector.class':
+          'org.apache.kafka.connect.file.FileStreamSinkConnector',
         file: '/custom/path/file.txt',
-        'transforms': 'unwrap',
-        'transforms.unwrap.type': 'io.debezium.transforms.ExtractNewRecordState',
+        transforms: 'unwrap',
+        'transforms.unwrap.type':
+          'io.debezium.transforms.ExtractNewRecordState',
         'my.extra.unsupported.setting': 'custom-val',
       };
 
@@ -246,7 +257,8 @@ describe('New', () => {
             config: expect.objectContaining({
               file: '/custom/path/file.txt',
               transforms: 'unwrap',
-              'transforms.unwrap.type': 'io.debezium.transforms.ExtractNewRecordState',
+              'transforms.unwrap.type':
+                'io.debezium.transforms.ExtractNewRecordState',
               'my.extra.unsupported.setting': 'custom-val',
             }),
           }),
@@ -262,7 +274,9 @@ describe('New', () => {
       });
       await act(async () => {
         fireEvent.click(
-          screen.getByText('org.apache.kafka.connect.file.FileStreamSinkConnector')
+          screen.getByText(
+            'org.apache.kafka.connect.file.FileStreamSinkConnector'
+          )
         );
       });
 
@@ -273,7 +287,8 @@ describe('New', () => {
 
       const jsonTextarea = screen.getByPlaceholderText('json');
       const customConfig = {
-        'connector.class': 'org.apache.kafka.connect.file.FileStreamSinkConnector',
+        'connector.class':
+          'org.apache.kafka.connect.file.FileStreamSinkConnector',
         file: 'edited-in-json.txt',
         'custom.plugin.unregistered.key': 'secret-prop',
       };
@@ -288,10 +303,14 @@ describe('New', () => {
       });
 
       // Form builder should show the edited file value
-      expect(screen.getByDisplayValue('edited-in-json.txt')).toBeInTheDocument();
+      expect(
+        screen.getByDisplayValue('edited-in-json.txt')
+      ).toBeInTheDocument();
 
       // Edit another field (topics) in the form builder
-      const topicsInput = container.querySelector('input[name="topics"]') as HTMLInputElement;
+      const topicsInput = container.querySelector(
+        'input[name="topics"]'
+      ) as HTMLInputElement;
       expect(topicsInput).toBeInTheDocument();
       fireEvent.change(topicsInput, { target: { value: 'extra-topic' } });
 
@@ -318,7 +337,9 @@ describe('New', () => {
       });
       await act(async () => {
         fireEvent.click(
-          screen.getByText('org.apache.kafka.connect.file.FileStreamSinkConnector')
+          screen.getByText(
+            'org.apache.kafka.connect.file.FileStreamSinkConnector'
+          )
         );
       });
 
@@ -338,9 +359,12 @@ describe('New', () => {
       });
 
       // Should show alert
-      expect(showAlert).toHaveBeenCalledWith('warning', expect.objectContaining({
-        title: 'Invalid JSON',
-      }));
+      expect(showAlert).toHaveBeenCalledWith(
+        'warning',
+        expect.objectContaining({
+          title: 'Invalid JSON',
+        })
+      );
 
       // Editor should still be visible (stayed in raw JSON mode)
       expect(screen.getByPlaceholderText('json')).toBeInTheDocument();

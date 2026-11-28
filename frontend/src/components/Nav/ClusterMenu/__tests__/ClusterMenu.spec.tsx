@@ -129,4 +129,16 @@ describe('ClusterMenu', () => {
     expect(getMenuItems().length).toEqual(4);
     expect(screen.queryByTitle('Approvals')).not.toBeInTheDocument();
   });
+
+  it('hides Approvals item fail-closed while permissions are unresolved', async () => {
+    (useApprovalPermissions as jest.Mock).mockReturnValue({
+      data: undefined,
+    });
+
+    render(setupComponent(onlineClusterPayload));
+    await clickChevron();
+
+    expect(getMenuItems().length).toEqual(4);
+    expect(screen.queryByTitle('Approvals')).not.toBeInTheDocument();
+  });
 });

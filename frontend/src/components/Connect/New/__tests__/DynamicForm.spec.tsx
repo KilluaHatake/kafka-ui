@@ -1,7 +1,10 @@
 import React from 'react';
 import { render } from 'lib/testHelpers';
 import { screen, fireEvent } from '@testing-library/react';
-import DynamicForm, { ConnectorPluginConfigItem } from '../DynamicForm';
+import {
+  DynamicForm,
+  ConnectorPluginConfigItem,
+} from 'components/Connect/New/DynamicForm';
 
 describe('DynamicForm', () => {
   const mockConfigs: ConnectorPluginConfigItem[] = [
@@ -55,7 +58,10 @@ describe('DynamicForm', () => {
     render(
       <DynamicForm
         configs={mockConfigs}
-        values={{ 'connector.class': 'org.example.MyConnector', 'tasks.max': 1 }}
+        values={{
+          'connector.class': 'org.example.MyConnector',
+          'tasks.max': 1,
+        }}
         onChange={handleChange}
       />
     );
@@ -65,7 +71,9 @@ describe('DynamicForm', () => {
     expect(screen.getByText(/Security/i)).toBeInTheDocument();
 
     // Password field should be type="password"
-    const passwordInput = screen.getByPlaceholderText('Enter password / secret');
+    const passwordInput = screen.getByPlaceholderText(
+      'Enter password / secret'
+    );
     expect(passwordInput).toBeInTheDocument();
     expect(passwordInput).toHaveAttribute('type', 'password');
 
@@ -75,7 +83,10 @@ describe('DynamicForm', () => {
 
     // Changing password calls onChange
     fireEvent.change(passwordInput, { target: { value: 'supersecret' } });
-    expect(handleChange).toHaveBeenCalledWith('connection.password', 'supersecret');
+    expect(handleChange).toHaveBeenCalledWith(
+      'connection.password',
+      'supersecret'
+    );
   });
 
   it('renders boolean fields with theme-colored toggle text', () => {
@@ -106,6 +117,41 @@ describe('DynamicForm', () => {
     );
 
     expect(screen.getByText('true')).toBeInTheDocument();
+  });
+
+  it('renders boolean "false" string value as unchecked switch', () => {
+    const handleChange = jest.fn();
+    const booleanConfigs: ConnectorPluginConfigItem[] = [
+      {
+        definition: {
+          name: 'enable.logging',
+          displayName: 'Enable Logging',
+          type: 'BOOLEAN',
+          required: false,
+          defaultValue: 'false',
+          group: 'Common',
+        },
+        value: {
+          name: 'enable.logging',
+          value: 'false',
+        },
+      },
+    ];
+
+    render(
+      <DynamicForm
+        configs={booleanConfigs}
+        values={{ 'enable.logging': 'false' }}
+        onChange={handleChange}
+      />
+    );
+
+    const toggle = screen.getByRole('checkbox');
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText('false')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(handleChange).toHaveBeenCalledWith('enable.logging', true);
   });
 
   it('filters out name and connector.class configs from dynamic form', () => {
@@ -143,7 +189,9 @@ describe('DynamicForm', () => {
     );
 
     expect(screen.queryByText('Connector Name Config')).not.toBeInTheDocument();
-    expect(screen.queryByText('Connector Class Config')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Connector Class Config')
+    ).not.toBeInTheDocument();
     expect(screen.getByText('Custom Property')).toBeInTheDocument();
   });
 });

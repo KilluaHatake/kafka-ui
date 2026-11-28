@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import Modal from 'components/common/Modal/Modal';
 import { Button } from 'components/common/Button/Button';
-import * as S from './Approvals.styled';
 import {
   useApprovalSettings,
   useUpdateApprovalSettings,
   ApprovalProperties,
 } from 'lib/hooks/api/approvals';
+
+import * as S from './Approvals.styled';
 
 interface Props {
   isOpen: boolean;
@@ -14,8 +15,21 @@ interface Props {
   clusterName?: string;
 }
 
-const ApprovalSettingsModal: React.FC<Props> = ({ isOpen, onClose, clusterName }) => {
-  const { data: settings, isLoading } = useApprovalSettings(clusterName, isOpen);
+const parseRoles = (raw: string): string[] =>
+  raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const ApprovalSettingsModal: React.FC<Props> = ({
+  isOpen,
+  onClose,
+  clusterName,
+}) => {
+  const { data: settings, isLoading } = useApprovalSettings(
+    clusterName,
+    isOpen
+  );
   const updateSettings = useUpdateApprovalSettings(clusterName);
 
   const [formState, setFormState] = useState<ApprovalProperties>({
@@ -30,15 +44,27 @@ const ApprovalSettingsModal: React.FC<Props> = ({ isOpen, onClose, clusterName }
     approverRoles: ['Architect', 'Admin'],
     directApplyRoles: ['Architect', 'Admin'],
   });
+  const [approverRolesInput, setApproverRolesInput] =
+    useState('Architect, Admin');
+  const [directApplyRolesInput, setDirectApplyRolesInput] =
+    useState('Architect, Admin');
 
   useEffect(() => {
     if (settings) {
       setFormState(settings);
+      setApproverRolesInput(settings.approverRoles?.join(', ') || '');
+      setDirectApplyRolesInput(settings.directApplyRoles?.join(', ') || '');
     }
   }, [settings]);
 
   const handleSave = () => {
-    updateSettings.mutate(formState, {
+    const payload: ApprovalProperties = {
+      ...formState,
+      approverRoles: parseRoles(approverRolesInput),
+      directApplyRoles: parseRoles(directApplyRolesInput),
+    };
+    setFormState(payload);
+    updateSettings.mutate(payload, {
       onSuccess: () => {
         onClose();
       },
@@ -69,7 +95,11 @@ const ApprovalSettingsModal: React.FC<Props> = ({ isOpen, onClose, clusterName }
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={clusterName ? `Approval Workflow Settings (${clusterName})` : 'Approval Workflow Settings'}
+      title={
+        clusterName
+          ? `Approval Workflow Settings (${clusterName})`
+          : 'Approval Workflow Settings'
+      }
       footer={footer}
       maxWidth="550px"
     >
@@ -130,7 +160,8 @@ const ApprovalSettingsModal: React.FC<Props> = ({ isOpen, onClose, clusterName }
               Require approval for Kafka Connect Deployments & Mutations
             </S.SettingCheckboxLabel>
             <S.SettingDescription>
-              When enabled, creating or editing connectors requires architect approval.
+              When enabled, creating or editing connectors requires architect
+              approval.
             </S.SettingDescription>
           </div>
 
@@ -149,7 +180,8 @@ const ApprovalSettingsModal: React.FC<Props> = ({ isOpen, onClose, clusterName }
               Require approval for Broker Configuration Changes
             </S.SettingCheckboxLabel>
             <S.SettingDescription>
-              When enabled, updating broker configuration properties requires architect review.
+              When enabled, updating broker configuration properties requires
+              architect review.
             </S.SettingDescription>
           </div>
 
@@ -168,7 +200,8 @@ const ApprovalSettingsModal: React.FC<Props> = ({ isOpen, onClose, clusterName }
               Require approval for Consumer Group Deletion
             </S.SettingCheckboxLabel>
             <S.SettingDescription>
-              When enabled, deleting a consumer group requires architect approval.
+              When enabled, deleting a consumer group requires architect
+              approval.
             </S.SettingDescription>
           </div>
 
@@ -187,43 +220,42 @@ const ApprovalSettingsModal: React.FC<Props> = ({ isOpen, onClose, clusterName }
               Require approval for Kafka Connect Offset Resets
             </S.SettingCheckboxLabel>
             <S.SettingDescription>
-              When enabled, resetting connector offsets requires architect approval.
+              When enabled, resetting connector offsets requires architect
+              approval.
             </S.SettingDescription>
           </div>
 
           <div>
-            <S.SettingInputLabel>
+            <S.SettingInputLabel htmlFor="approver-roles-input">
               Approver Roles (comma-separated):
             </S.SettingInputLabel>
             <S.SettingInput
+              id="approver-roles-input"
               type="text"
-              value={formState.approverRoles?.join(', ') || ''}
-              onChange={(e) =>
+              value={approverRolesInput}
+              onChange={(e) => setApproverRolesInput(e.target.value)}
+              onBlur={() =>
                 setFormState((prev) => ({
                   ...prev,
-                  approverRoles: e.target.value
-                    .split(',')
-                    .map((s) => s.trim())
-                    .filter(Boolean),
+                  approverRoles: parseRoles(approverRolesInput),
                 }))
               }
             />
           </div>
 
           <div>
-            <S.SettingInputLabel>
+            <S.SettingInputLabel htmlFor="direct-apply-roles-input">
               Direct Apply Roles (Bypass Approval, comma-separated):
             </S.SettingInputLabel>
             <S.SettingInput
+              id="direct-apply-roles-input"
               type="text"
-              value={formState.directApplyRoles?.join(', ') || ''}
-              onChange={(e) =>
+              value={directApplyRolesInput}
+              onChange={(e) => setDirectApplyRolesInput(e.target.value)}
+              onBlur={() =>
                 setFormState((prev) => ({
                   ...prev,
-                  directApplyRoles: e.target.value
-                    .split(',')
-                    .map((s) => s.trim())
-                    .filter(Boolean),
+                  directApplyRoles: parseRoles(directApplyRolesInput),
                 }))
               }
             />
