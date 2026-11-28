@@ -68,11 +68,11 @@ export const SelectedOptionWrapper = styled.div`
   text-overflow: ellipsis;
 `;
 
-export const OptionList = styled.ul`
+export const OptionList = styled.ul<{ $fullWidth?: boolean }>`
   position: absolute;
   top: 100%;
   left: 0;
-  max-height: 228px;
+  max-height: 260px;
   margin-top: 4px;
   background-color: ${({ theme }) => theme.select.backgroundColor.normal};
   border: 1px ${({ theme }) => theme.select.optionList.borderColor} solid;
@@ -82,7 +82,7 @@ export const OptionList = styled.ul`
   color: ${({ theme }) => theme.select.color.normal};
   overflow-y: auto;
   z-index: 12;
-  max-width: 300px;
+  max-width: ${({ $fullWidth }) => ($fullWidth ? '100%' : '300px')};
   min-width: 100%;
   align-items: center;
   & div {
@@ -102,6 +102,40 @@ export const OptionList = styled.ul`
   &::-webkit-scrollbar:horizontal {
     height: 7px;
   }
+`;
+
+export const SearchWrapper = styled.li`
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  list-style: none;
+  padding: 8px;
+  background-color: ${({ theme }) => theme.select.backgroundColor.normal};
+  border-bottom: 1px ${({ theme }) => theme.select.optionList.borderColor} solid;
+`;
+
+export const SearchInput = styled.input`
+  width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 4px 10px;
+  font-size: 13px;
+  border-radius: 4px;
+  border: 1px solid ${({ theme }) => theme.select.borderColor.normal};
+  background-color: ${({ theme }) => theme.select.backgroundColor.normal};
+  color: ${({ theme }) => theme.select.color.normal};
+
+  &:focus {
+    outline: none;
+    border-color: ${({ theme }) => theme.select.borderColor.active};
+  }
+`;
+
+export const EmptyOption = styled.li`
+  list-style: none;
+  padding: 10px 12px;
+  color: ${({ theme }) => theme.select.color.disabled};
+  cursor: default;
 `;
 
 export const Option = styled.li<OptionProps>`

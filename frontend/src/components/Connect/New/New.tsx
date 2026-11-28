@@ -355,6 +355,8 @@ const New: React.FC = () => {
           <Select<string | { value?: string }>
             selectSize="M"
             name="pluginName"
+            searchable
+            searchPlaceholder="Search connector plugins..."
             disabled={
               isSubmitting || isPluginsLoading || pluginOptions.length === 0
             }

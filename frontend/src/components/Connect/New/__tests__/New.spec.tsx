@@ -369,5 +369,46 @@ describe('New', () => {
       // Editor should still be visible (stayed in raw JSON mode)
       expect(screen.getByPlaceholderText('json')).toBeInTheDocument();
     });
+
+    it('filters connector plugins with fuzzy search and selects matched option on Enter', async () => {
+      const validateMock = jest.fn().mockResolvedValue(mockValidation);
+      (useValidateConnectorPluginConfig as jest.Mock).mockImplementation(
+        () => ({
+          mutateAsync: validateMock,
+        })
+      );
+      (useConnectorPlugins as jest.Mock).mockImplementation(() => ({
+        data: [
+          { class: 'org.apache.kafka.connect.file.FileStreamSinkConnector' },
+          { class: 'io.debezium.connector.postgresql.PostgresConnector' },
+          { class: 'io.automq.dummy.DummySourceConnector' },
+        ],
+        isLoading: false,
+      }));
+
+      renderComponent();
+
+      fireEvent.click(screen.getByText('Select connector plugin'));
+
+      const searchInput = screen.getByPlaceholderText(
+        'Search connector plugins...'
+      );
+      fireEvent.change(searchInput, { target: { value: 'pgconn' } });
+
+      expect(
+        screen.getByText('io.debezium.connector.postgresql.PostgresConnector')
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText('io.automq.dummy.DummySourceConnector')
+      ).not.toBeInTheDocument();
+
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+      expect(validateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pluginName: 'io.debezium.connector.postgresql.PostgresConnector',
+        })
+      );
+    });
   });
 });
