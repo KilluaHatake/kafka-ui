@@ -40,7 +40,8 @@ export const PreviewPanel = styled.div`
   padding: 16px;
   border-radius: 6px;
   border: 1px solid ${({ theme }) => theme.layout.stuffBorderColor};
-  background-color: ${({ theme }) => theme.layout.mainBackgroundColor};
+  background-color: ${({ theme }) => theme.table.tr.backgroundColor.normal};
+  color: ${({ theme }) => theme.table.td.color.normal};
 `;
 
 export const PreviewHeader = styled.div`
