@@ -332,3 +332,190 @@ docker run -d \
   -e KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS="kafka-broker-1:9092,kafka-broker-2:9092" \
   kafbat-ui:dev
 ```
+
+---
+
+## 5. Production Deployment Setup
+
+Follow these steps when running a custom-built image (or upstream image) in production with Docker Compose, dynamic runtime configuration, authentication, and observability.
+
+### 5.1 Prepare Writable Dynamic Config & Log Directories
+
+[`api/Dockerfile`](api/Dockerfile) creates and runs as the non-root **`kafkaui`** user (`uid=100`, `gid=101`) and stores dynamic configuration under `/etc/kafkaui/`.
+
+If you mount a host configuration file with `DYNAMIC_CONFIG_ENABLED=true` so admins can edit clusters (`kafkaConnect`, `schemaRegistry`, brokers) or Approval Workflow Settings from the UI, **the container user (`100:101`) must have write access to the mounted file**:
+
+```bash
+# Option 1 (Recommended): Match the container user UID/GID on the host file
+sudo chown 100:101 /path/to/config.yaml
+chmod 664 /path/to/config.yaml
+
+# Option 2: Grant group/world write if shared with an automation user
+chmod 666 /path/to/config.yaml
+
+# Optional: Prepare a host directory for persistent logs
+mkdir -p /path/to/logs
+sudo chown 100:101 /path/to/logs
+```
+
+> [!IMPORTANT]
+> - Do **not** append `:ro` to the `dynamic_config.yaml` volume mount if you want Cluster Config or Workflow Settings changes made in the UI to persist back to disk.
+> - Take a backup before modifying production config (`cp config.yaml config.yaml.bak`). Saving Cluster Config from the UI rewrites `/etc/kafkaui/dynamic_config.yaml` and triggers an in-container Spring context restart (`~1–5s`).
+
+### 5.2 Production `docker-compose.yaml` Example
+
+Use a pinned image tag (avoid `:main` in production), enable forwarded headers if running behind an Ingress/ALB/Nginx TLS proxy, and pass sensitive credentials via environment variables or a `.env` file rather than committing secrets into `config.yaml`:
+
+```yaml
+services:
+  kafbat-ui:
+    image: <your-registry-host>/kafbat-ui:<pinned-tag>
+    container_name: kafbat-ui
+    restart: always
+    ports:
+      - "8085:8080"
+    environment:
+      DYNAMIC_CONFIG_ENABLED: "true"
+      DYNAMIC_CONFIG_PATH: /etc/kafkaui/dynamic_config.yaml
+      SERVER_FORWARD_HEADERS_STRATEGY: FRAMEWORK
+      SWAGGER_UI_ENABLED: "false"
+      # Tune JVM memory & GC for production workloads
+      JAVA_OPTS: "-Xms512m -Xmx1536m"
+      # Increase HTTP header limits when behind SSO / OAuth2 / reverse proxies
+      SERVER_MAX_HTTP_REQUEST_HEADER_SIZE: 64KB
+      SERVER_NETTY_MAX_HEADER_SIZE: 64KB
+      SERVER_NETTY_MAX_INITIAL_LINE_LENGTH: 16KB
+      # Optional persistent log file
+      LOGGING_FILE_NAME: /logs/kafbat-ui.log
+      # Optional LDAP secrets passed via .env instead of plain config.yaml
+      # SPRING_LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD}
+    volumes:
+      - ./config.yaml:/etc/kafkaui/dynamic_config.yaml
+      - ./logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+```
+
+### 5.3 Production `config.yaml` Template
+
+Below is a production baseline combining cluster connections, Kafka Connect, Schema Registry, LDAP/AD authentication, RBAC, approval workflow settings, logging, and Prometheus actuator endpoints:
+
+```yaml
+kafka:
+  clusters:
+    - name: prod-cluster
+      bootstrapServers: broker1:9092,broker2:9092,broker3:9092
+      schemaRegistry: http://schema-registry-1:8081,http://schema-registry-2:8081
+      kafkaConnect:
+        - name: connect-prod-1
+          address: http://connect-prod-1:8083
+      # Optional cluster-specific approval workflow override
+      approval:
+        enabled: true
+        topic: __kui-approval-requests
+        partitions: 1
+        requireTopicCreation: true
+        requireTopicConfigUpdates: true
+        requireBrokerConfigUpdates: true
+        requireConsumerGroupDelete: true
+        requireConnectorDeployments: true
+        requireConnectorResetOffsets: true
+        approverRoles:
+          - Architect
+          - Admin
+        directApplyRoles:
+          - Admin
+
+auth:
+  type: LDAP
+
+spring:
+  ldap:
+    urls: ldaps://ldap.example.com:636
+    base: "ou=people,dc=example,dc=com"
+    admin-user: "cn=svc-kafbat,ou=services,dc=example,dc=com"
+    # Prefer setting SPRING_LDAP_ADMIN_PASSWORD in environment / .env
+    user-filter-search-base: "ou=people,dc=example,dc=com"
+    user-filter-search-filter: "(&(uid={0})(objectClass=inetOrgPerson))"
+    group-filter-search-base: "ou=groups,dc=example,dc=com"
+    group-filter-search-filter: "(member={0})"
+
+# Uncomment if using Active Directory instead of standard OpenLDAP:
+# oauth2:
+#   ldap:
+#     activeDirectory: true
+#     domain: example.com
+
+rbac:
+  roles:
+    - name: Admin
+      clusters:
+        - prod-cluster
+      subjects:
+        - provider: LDAP
+          type: group
+          value: kafka-admins
+      permissions:
+        - resource: APPLICATIONCONFIG
+          actions: [ALL]
+        - resource: CLUSTERCONFIG
+          actions: [ALL]
+        - resource: TOPIC
+          value: ".*"
+          actions: [ALL]
+        - resource: CONSUMER
+          value: ".*"
+          actions: [ALL]
+        - resource: SCHEMA
+          value: ".*"
+          actions: [ALL]
+        - resource: CONNECT
+          value: ".*"
+          actions: [ALL]
+        - resource: CONNECTOR
+          value: ".*"
+          actions: [ALL]
+        - resource: ACL
+          actions: [ALL]
+        - resource: AUDIT
+          actions: [ALL]
+
+logging:
+  level:
+    root: WARN
+    io.kafbat.ui: WARN
+    reactor.netty.http.server.AccessLog: WARN
+    org.hibernate.validator: WARN
+
+management:
+  endpoint:
+    info:
+      enabled: true
+    health:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: "info,health,prometheus"
+```
+
+### 5.4 Deploy, Verify, and Upgrade Checklist
+
+1. **Validate permissions & start Compose:**
+   ```bash
+   ls -l config.yaml   # confirm owned by 100:101 or writable by container UID 100
+   docker compose up -d kafbat-ui
+   ```
+2. **Verify health and metrics endpoints:**
+   ```bash
+   curl -fsS http://localhost:8085/actuator/health
+   curl -fsS http://localhost:8085/actuator/prometheus | head -n 20
+   ```
+3. **Verify dynamic config persistence:**
+   - Sign in as an `Admin` user, open a cluster's **Configure** page, make a non-destructive update (or save), and verify `config.yaml` mtime/contents update on the host without error toasts.
+4. **Upgrade safely:**
+   - Back up `config.yaml`, pull/load the new pinned image tag, run `docker compose up -d kafbat-ui`, and verify `/actuator/health` reports `UP`.
