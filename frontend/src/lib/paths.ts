@@ -340,3 +340,9 @@ export const clusterApprovalsRelativePath = 'approvals';
 export const clusterApprovalsPath = (
   clusterName: ClusterName = RouteParams.clusterName
 ) => `${clusterPath(clusterName)}/${clusterApprovalsRelativePath}`;
+
+// Topology
+export const clusterTopologyRelativePath = 'topology';
+export const clusterTopologyPath = (
+  clusterName: ClusterName = RouteParams.clusterName
+) => `${clusterPath(clusterName)}/${clusterTopologyRelativePath}`;

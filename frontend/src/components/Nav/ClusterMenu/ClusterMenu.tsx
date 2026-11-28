@@ -12,6 +12,7 @@ import {
   clusterKsqlDbPath,
   clusterSchemasPath,
   clusterTopicsPath,
+  clusterTopologyPath,
   kafkaConnectPath,
   clusterApprovalsPath,
 } from 'lib/paths';
@@ -103,6 +104,11 @@ const ClusterMenu: FC<ClusterMenuProps> = ({
             isActive={getIsMenuItemActive(clusterConsumerGroupsPath(name))}
             to={clusterConsumerGroupsPath(name)}
             title="Consumers"
+          />
+          <MenuItem
+            isActive={getIsMenuItemActive(clusterTopologyPath(name))}
+            to={clusterTopologyPath(name)}
+            title="Topology"
           />
           {hasFeatureConfigured(ClusterFeaturesEnum.SCHEMA_REGISTRY) && (
             <MenuItem

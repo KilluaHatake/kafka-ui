@@ -176,6 +176,15 @@ public class AccessControlService {
             ).toList());
   }
 
+  public Mono<Boolean> isTopicAccessible(String topicName, String clusterName) {
+    return isAccessible(
+        AccessContext.builder()
+            .cluster(clusterName)
+            .topicActions(topicName, TopicAction.VIEW)
+            .build()
+    );
+  }
+
   public Mono<Boolean> isConsumerGroupAccessible(String groupId, String clusterName) {
     return isAccessible(
         AccessContext.builder()

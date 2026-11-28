@@ -16,6 +16,7 @@ import {
   clusterConnectorNewRelativePath,
   clusterConnectConnectorRelativePath,
   clusterApprovalsRelativePath,
+  clusterTopologyRelativePath,
 } from 'lib/paths';
 import ClusterContext from 'components/contexts/ClusterContext';
 import PageLoader from 'components/common/PageLoader/PageLoader';
@@ -40,6 +41,7 @@ const ConsumerGroups = React.lazy(
 );
 const AclPage = React.lazy(() => import('components/ACLPage/ACLPage'));
 const Approvals = React.lazy(() => import('components/Approvals/Approvals'));
+const Topology = React.lazy(() => import('components/Topology/Topology'));
 
 const ClusterPage: React.FC = () => {
   const { clusterName } = useAppParams<ClusterNameRoute>();
@@ -146,6 +148,10 @@ const ClusterPage: React.FC = () => {
                 element={<ClusterConfigPage />}
               />
             )}
+            <Route
+              path={getNonExactPath(clusterTopologyRelativePath)}
+              element={<Topology />}
+            />
             <Route
               path="/"
               element={<Navigate to={clusterBrokerRelativePath} replace />}

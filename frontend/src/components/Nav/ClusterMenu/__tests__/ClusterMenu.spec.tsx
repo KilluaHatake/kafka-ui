@@ -55,11 +55,12 @@ describe('ClusterMenu', () => {
 
     expect(getMenuItems().length).toEqual(1);
     await clickChevron();
-    expect(getMenuItems().length).toEqual(5);
+    expect(getMenuItems().length).toEqual(6);
 
     expect(getBrokers()).toBeInTheDocument();
     expect(getTopics()).toBeInTheDocument();
     expect(getConsumers()).toBeInTheDocument();
+    expect(screen.getByTitle('Topology')).toBeInTheDocument();
     expect(getApprovals()).toBeInTheDocument();
   });
 
@@ -76,11 +77,12 @@ describe('ClusterMenu', () => {
     );
     expect(getMenuItems().length).toEqual(1);
     await clickChevron();
-    expect(getMenuItems().length).toEqual(8);
+    expect(getMenuItems().length).toEqual(9);
 
     expect(getBrokers()).toBeInTheDocument();
     expect(getTopics()).toBeInTheDocument();
     expect(getConsumers()).toBeInTheDocument();
+    expect(screen.getByTitle('Topology')).toBeInTheDocument();
     expect(screen.getByTitle('Schema Registry')).toBeInTheDocument();
     expect(getKafkaConnect()).toBeInTheDocument();
     expect(screen.getByTitle('KSQL DB')).toBeInTheDocument();
@@ -92,11 +94,12 @@ describe('ClusterMenu', () => {
       initialEntries: [clusterConnectorsPath(onlineClusterPayload.name)],
     });
 
-    expect(getMenuItems().length).toEqual(5);
+    expect(getMenuItems().length).toEqual(6);
     expect(getCluster()).toBeInTheDocument();
     expect(getBrokers()).toBeInTheDocument();
     expect(getTopics()).toBeInTheDocument();
     expect(getConsumers()).toBeInTheDocument();
+    expect(screen.getByTitle('Topology')).toBeInTheDocument();
     expect(getApprovals()).toBeInTheDocument();
   });
 
@@ -110,7 +113,7 @@ describe('ClusterMenu', () => {
     );
     expect(getMenuItems().length).toEqual(1);
     await clickChevron();
-    expect(getMenuItems().length).toEqual(6);
+    expect(getMenuItems().length).toEqual(7);
 
     const kafkaConnect = getKafkaConnect();
     expect(kafkaConnect).toBeInTheDocument();
@@ -126,7 +129,7 @@ describe('ClusterMenu', () => {
     render(setupComponent(onlineClusterPayload));
     await clickChevron();
 
-    expect(getMenuItems().length).toEqual(4);
+    expect(getMenuItems().length).toEqual(5);
     expect(screen.queryByTitle('Approvals')).not.toBeInTheDocument();
   });
 
@@ -138,7 +141,7 @@ describe('ClusterMenu', () => {
     render(setupComponent(onlineClusterPayload));
     await clickChevron();
 
-    expect(getMenuItems().length).toEqual(4);
+    expect(getMenuItems().length).toEqual(5);
     expect(screen.queryByTitle('Approvals')).not.toBeInTheDocument();
   });
 });
