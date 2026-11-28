@@ -4,6 +4,7 @@ import static io.kafbat.ui.model.rbac.permission.ApplicationConfigAction.EDIT;
 import static io.kafbat.ui.model.rbac.permission.ApplicationConfigAction.VIEW;
 
 import io.kafbat.ui.api.ApplicationConfigApi;
+import io.kafbat.ui.config.ApprovalProperties;
 import io.kafbat.ui.config.ClustersProperties;
 import io.kafbat.ui.mapper.DynamicConfigMapper;
 import io.kafbat.ui.model.AppAuthenticationSettingsDTO;
@@ -20,8 +21,13 @@ import io.kafbat.ui.util.ApplicationRestarter;
 import io.kafbat.ui.util.DynamicConfigOperations;
 import jakarta.annotation.Nullable;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.http.codec.multipart.Part;
@@ -42,6 +48,9 @@ public class ApplicationConfigController extends AbstractController implements A
   private final KafkaClusterFactory kafkaClusterFactory;
   private final ApplicationInfoService applicationInfoService;
   private final DynamicConfigMapper configMapper;
+
+  @Setter(onMethod_ = @Autowired(required = false))
+  private ApprovalProperties approvalProperties;
 
   @Override
   public Mono<ResponseEntity<ApplicationInfoDTO>> getApplicationInfo(ServerWebExchange exchange) {
@@ -79,7 +88,9 @@ public class ApplicationConfigController extends AbstractController implements A
     return validateAccess(context)
         .then(restartRequestDto)
         .doOnNext(restartDto -> {
+          var existingConfig = dynamicConfigOperations.getCurrentProperties();
           var newConfig = configMapper.fromDto(restartDto.getConfig().getProperties());
+          preserveUnmappedKafkaProperties(existingConfig, newConfig);
           dynamicConfigOperations.persist(newConfig);
         })
         .doOnEach(sig -> audit(context, sig))
@@ -130,5 +141,70 @@ public class ApplicationConfigController extends AbstractController implements A
     return Flux.fromIterable(properties.getClusters())
         .flatMap(c -> kafkaClusterFactory.validate(c).map(v -> Tuples.of(c.getName(), v)))
         .collectMap(Tuple2::getT1, Tuple2::getT2);
+  }
+
+  private void preserveUnmappedKafkaProperties(
+      @Nullable DynamicConfigOperations.PropertiesStructure existingConfig,
+      DynamicConfigOperations.PropertiesStructure newConfig
+  ) {
+    if (newConfig == null || newConfig.getKafka() == null) {
+      return;
+    }
+    ClustersProperties targetKafka = newConfig.getKafka();
+    ClustersProperties existingKafka = existingConfig != null ? existingConfig.getKafka() : null;
+
+    if (targetKafka.getApproval() == null) {
+      ApprovalProperties fallbackApproval = existingKafka != null && existingKafka.getApproval() != null
+          ? existingKafka.getApproval()
+          : approvalProperties;
+      targetKafka.setApproval(fallbackApproval);
+    }
+
+    if (existingKafka == null) {
+      return;
+    }
+
+    if (targetKafka.getMessageRelativeTimestamp() == null) {
+      targetKafka.setMessageRelativeTimestamp(existingKafka.getMessageRelativeTimestamp());
+    }
+    if (existingKafka.getAdminClient() != null) {
+      targetKafka.setAdminClient(existingKafka.getAdminClient());
+    }
+    if (existingKafka.getCsv() != null) {
+      targetKafka.setCsv(existingKafka.getCsv());
+    }
+    if (existingKafka.getFts() != null) {
+      targetKafka.setFts(existingKafka.getFts());
+    }
+
+    if (targetKafka.getClusters() == null || existingKafka.getClusters() == null) {
+      return;
+    }
+
+    Map<String, ClustersProperties.Cluster> existingByName = existingKafka.getClusters().stream()
+        .filter(c -> c.getName() != null)
+        .collect(Collectors.toMap(ClustersProperties.Cluster::getName, Function.identity(), (a, b) -> a));
+
+    for (ClustersProperties.Cluster cluster : targetKafka.getClusters()) {
+      ClustersProperties.Cluster previous = existingByName.get(cluster.getName());
+      if (previous == null) {
+        continue;
+      }
+      if (cluster.getApproval() == null && previous.getApproval() != null) {
+        cluster.setApproval(previous.getApproval());
+      }
+      if (cluster.getAudit() == null && previous.getAudit() != null) {
+        cluster.setAudit(previous.getAudit());
+      }
+      if (Objects.isNull(cluster.getConsumerProperties()) && previous.getConsumerProperties() != null) {
+        cluster.setConsumerProperties(previous.getConsumerProperties());
+      }
+      if (Objects.isNull(cluster.getProducerProperties()) && previous.getProducerProperties() != null) {
+        cluster.setProducerProperties(previous.getProducerProperties());
+      }
+      if (cluster.getPollingThrottleRate() == null && previous.getPollingThrottleRate() != null) {
+        cluster.setPollingThrottleRate(previous.getPollingThrottleRate());
+      }
+    }
   }
 }
