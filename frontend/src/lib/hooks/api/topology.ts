@@ -87,6 +87,10 @@ export function useClusterTopology({
       }
       return (await res.json()) as ClusterTopology;
     },
+    staleTime: Infinity,
+    gcTime: 30 * 60 * 1000,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
 }

@@ -29,7 +29,15 @@ import reactor.core.publisher.Mono;
 @RequiredArgsConstructor
 public class ClusterTopologyService {
 
-  static final int MAX_NODES = 120;
+  static final int MAX_NODES = 2000;
+
+  private static int nodeTypePriority(NodeType type) {
+    return switch (type) {
+      case CONNECT_CONNECTOR, FLINK_JOB, REDPANDA_STREAM -> 0;
+      case CONSUMER_GROUP -> 1;
+      case TOPIC -> 2;
+    };
+  }
 
   private final List<TopologyContributor> contributors;
   private final AccessControlService accessControlService;
@@ -143,7 +151,7 @@ public class ClusterTopologyService {
         .filter(n -> finalSelectedIds.contains(n.getId()))
         .sorted(Comparator
             .comparing((TopologyNode n) -> !connectedIds.contains(n.getId()))
-            .thenComparing(n -> n.getType().ordinal())
+            .thenComparingInt(n -> nodeTypePriority(n.getType()))
             .thenComparing(TopologyNode::getLabel))
         .toList();
 

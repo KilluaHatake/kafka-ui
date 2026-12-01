@@ -27,6 +27,7 @@ import reactor.core.publisher.Mono;
 public class KafkaConnectTopologyContributor implements TopologyContributor {
 
   private static final Duration CONNECT_FETCH_TIMEOUT = Duration.ofSeconds(5);
+  private static final int CONNECT_CONFIG_CONCURRENCY = 4;
 
   private final KafkaConnectService kafkaConnectService;
 
@@ -43,11 +44,13 @@ public class KafkaConnectTopologyContributor implements TopologyContributor {
 
     return kafkaConnectService.getAllConnectors(cluster, null, false)
         .timeout(CONNECT_FETCH_TIMEOUT)
-        .flatMap(connector -> kafkaConnectService
-            .getConnectorConfig(cluster, connector.getConnect(), connector.getName())
-            .timeout(CONNECT_FETCH_TIMEOUT)
-            .onErrorResume(th -> Mono.just(Map.of()))
-            .map(config -> buildForConnector(connector, config)))
+        .flatMap(
+            connector -> kafkaConnectService
+                .getConnectorConfig(cluster, connector.getConnect(), connector.getName())
+                .timeout(CONNECT_FETCH_TIMEOUT)
+                .onErrorResume(th -> Mono.just(Map.of()))
+                .map(config -> buildForConnector(connector, config)),
+            CONNECT_CONFIG_CONCURRENCY)
         .collectList()
         .map(list -> {
           List<TopologyNode> nodes = new ArrayList<>();

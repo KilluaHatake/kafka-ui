@@ -12,6 +12,7 @@ import io.kafbat.ui.model.topology.ClusterTopology.TopologyEdge;
 import io.kafbat.ui.model.topology.ClusterTopology.TopologyNode;
 import io.kafbat.ui.service.rbac.AccessControlService;
 import io.kafbat.ui.service.topology.TopologyContributor.TopologyContribution;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,70 @@ class ClusterTopologyServiceTest {
               .containsExactlyInAnyOrder("topic:orders", "group:orders-cg", "connect:c1/orders-sink");
           assertThat(topology.getEdges()).extracting(TopologyEdge::getId)
               .containsExactlyInAnyOrder("e1", "e2");
+        })
+        .verifyComplete();
+  }
+
+  @Test
+  void buildTopologyPrioritizesConnectorsAndConsumersOverLargeTopicLists() {
+    final AccessControlService acs = mock(AccessControlService.class);
+    when(acs.isTopicAccessible(anyString(), anyString())).thenReturn(Mono.just(true));
+    when(acs.isConsumerGroupAccessible(anyString(), anyString())).thenReturn(Mono.just(true));
+    when(acs.isConnectorAccessible(anyString(), anyString(), anyString())).thenReturn(Mono.just(true));
+
+    final List<TopologyNode> nodes = new ArrayList<>();
+    final List<TopologyEdge> edges = new ArrayList<>();
+    nodes.add(TopologyNode.builder()
+        .id("connect:c1/src-db")
+        .type(NodeType.CONNECT_CONNECTOR)
+        .label("src-db")
+        .status("RUNNING")
+        .metadata(Map.of("connect", "c1", "connectorType", "SOURCE"))
+        .build());
+    nodes.add(TopologyNode.builder()
+        .id("group:sink-cg")
+        .type(NodeType.CONSUMER_GROUP)
+        .label("sink-cg")
+        .status("STABLE")
+        .metadata(Map.of("lag", 0L))
+        .build());
+
+    for (int i = 0; i < 150; i++) {
+      String topicName = String.format("table-%03d", i);
+      String topicId = "topic:" + topicName;
+      nodes.add(TopologyNode.builder()
+          .id(topicId)
+          .type(NodeType.TOPIC)
+          .label(topicName)
+          .status("ACTIVE")
+          .metadata(Map.of())
+          .build());
+      edges.add(TopologyEdge.builder()
+          .id("p-" + i)
+          .source("connect:c1/src-db")
+          .target(topicId)
+          .relation(EdgeRelation.PRODUCES)
+          .metadata(Map.of())
+          .build());
+      edges.add(TopologyEdge.builder()
+          .id("c-" + i)
+          .source(topicId)
+          .target("group:sink-cg")
+          .relation(EdgeRelation.CONSUMES)
+          .metadata(Map.of())
+          .build());
+    }
+
+    final TopologyContributor contributor = cluster -> Mono.just(new TopologyContribution(nodes, edges));
+    final ClusterTopologyService service = new ClusterTopologyService(List.of(contributor), acs);
+    final KafkaCluster cluster = KafkaCluster.builder().name("local").build();
+
+    StepVerifier.create(service.buildTopology(cluster, null, 2, null, true))
+        .assertNext(topology -> {
+          assertThat(topology.isTruncated()).isFalse();
+          assertThat(topology.getNodes()).hasSize(152);
+          assertThat(topology.getNodes().get(0).getId()).isEqualTo("connect:c1/src-db");
+          assertThat(topology.getNodes().get(1).getId()).isEqualTo("group:sink-cg");
         })
         .verifyComplete();
   }

@@ -992,6 +992,32 @@ export const theme = {
     same: Colors.neutral[90],
     none: Colors.neutral[90],
   },
+  topology: {
+    canvasBackground: Colors.neutral[3],
+    cardBackground: Colors.neutral[0],
+    nodeBackground: Colors.neutral[0],
+    nodeHoverBackground: Colors.neutral[5],
+    nodeSelectedBorder: Colors.neutral[90],
+    nodeTitle: Colors.neutral[90],
+    nodeSubtitle: Colors.neutral[60],
+    bundleBackground: Colors.neutral[5],
+    bundleBadgeBackground: Colors.blue[10],
+    bundleBadgeText: '#1d4ed8',
+    columnHeaderColor: Colors.neutral[60],
+    arrowColor: Colors.neutral[60],
+    edge: {
+      produces: '#2563eb',
+      consumes: '#1f8b56',
+      dlq: '#d9383a',
+    },
+    accent: {
+      connector: '#6d4aff',
+      consumerGroup: '#1f8b56',
+      topic: '#2563eb',
+      warning: '#d97706',
+      error: '#d9383a',
+    },
+  },
 };
 
 export type ThemeType = typeof theme;
@@ -1582,6 +1608,7 @@ export const darkTheme: ThemeType = {
   },
   layout: {
     ...baseTheme.layout,
+    mainBackgroundColor: Colors.brand[90],
     stuffColor: Colors.neutral[75],
     stuffBorderColor: Colors.neutral[75],
     socialLink: Colors.neutral[30],
@@ -1719,5 +1746,31 @@ export const darkTheme: ThemeType = {
     up: Colors.orange[20],
     same: Colors.neutral[0],
     none: Colors.neutral[0],
+  },
+  topology: {
+    canvasBackground: Colors.neutral[95],
+    cardBackground: Colors.neutral[90],
+    nodeBackground: Colors.neutral[85],
+    nodeHoverBackground: Colors.neutral[80],
+    nodeSelectedBorder: Colors.neutral[0],
+    nodeTitle: Colors.neutral[0],
+    nodeSubtitle: Colors.neutral[20],
+    bundleBackground: Colors.neutral[87],
+    bundleBadgeBackground: 'rgba(59, 130, 246, 0.2)',
+    bundleBadgeText: '#93c5fd',
+    columnHeaderColor: Colors.neutral[30],
+    arrowColor: Colors.neutral[30],
+    edge: {
+      produces: '#60a5fa',
+      consumes: '#34d399',
+      dlq: '#f87171',
+    },
+    accent: {
+      connector: '#a78bfa',
+      consumerGroup: '#34d399',
+      topic: '#60a5fa',
+      warning: '#fbbf24',
+      error: '#f87171',
+    },
   },
 };
