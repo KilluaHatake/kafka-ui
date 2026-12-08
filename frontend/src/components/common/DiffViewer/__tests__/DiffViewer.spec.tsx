@@ -57,4 +57,38 @@ describe('Editor component', () => {
     }).children[0].children[0];
     expect(component).toHaveStyle('height: 48px;');
   });
+
+  it('respects custom fixed height and keeps maxLines unset for scrolling', () => {
+    const longValue = Array.from(
+      { length: 50 },
+      (_, i) => `  "key${i}": "value${i}"`
+    ).join(',\n');
+    const maxLinesOptions: Array<number | null | undefined> = [];
+
+    const { container } = render(
+      <DiffViewer
+        value={[`{\n${longValue}\n}`, `{\n${longValue}\n}`]}
+        name="name"
+        schemaType="JSON"
+        isFixedHeight
+        height="350px"
+        onLoad={(split) => {
+          split.forEach(
+            (editor: {
+              getOption: (name: string) => number | null | undefined;
+            }) => {
+              maxLinesOptions.push(editor.getOption('maxLines'));
+            }
+          );
+        }}
+      />
+    );
+
+    const diffEditor = container.children[0].children[0];
+    expect(diffEditor).toHaveStyle('height: 350px;');
+    expect(maxLinesOptions).toHaveLength(2);
+    maxLinesOptions.forEach((opt) => {
+      expect(opt).toBeFalsy();
+    });
+  });
 });
