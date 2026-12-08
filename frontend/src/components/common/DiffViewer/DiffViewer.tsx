@@ -37,7 +37,6 @@ const DiffViewer = React.forwardRef<DiffEditor | null, DiffViewerProps>(
           width="100%"
           height={`${autoHeight}px`}
           showPrintMargin={false}
-          maxLines={Infinity}
           readOnly
           wrapEnabled
           {...rest}
