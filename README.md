@@ -60,6 +60,9 @@ We extend our gratitude to Provectus for their past support in groundbreaking wo
 * **Data Masking** – [Obfuscate sensitive data](https://ui.docs.kafbat.io/configuration/data-masking) in topic messages to enhance privacy and compliance.
 * **API Documentation (Swagger UI)** - Access full API specifications via built-in Swagger UI (can be enabled via `SWAGGER_UI_ENABLED` variable).
 * **MCP Server** - [Model Context Protocol](https://ui.docs.kafbat.io/faq/mcp) Server
+* **Kafka Connect Prometheus Metrics** – Expose Connect instance reachability, connector states, and per-task states (`kafka_connect_*`) on `/metrics` and `/metrics/{clusterName}`.
+* **Dynamic Schema-Driven Connect Builder & Fuzzy Search** – Render grouped `ConfigDef` forms with boolean coercion, secret toggles, raw JSON sync, and fuzzy connector plugin search.
+* **Cluster-Scoped Approval Workflows** – Persist approval requests in compacted Kafka topics (`__kui-approval-requests`) with diff inspection, secret sanitization, and dynamic `config.yaml` persistence.
 
 
 ## Feature overview
@@ -149,7 +152,7 @@ The info endpoint (build info) is located at `/actuator/info`.
 
 # Configuration options
 
-All environment variables and configuration properties can be found [here](https://ui.docs.kafbat.io/configuration/misc-configuration-properties).
+All environment variables and configuration properties can be found [here](https://ui.docs.kafbat.io/configuration/misc-configuration-properties). To disable the startup/hourly GitHub latest-release lookup (`api.github.com`) in offline or strict-privacy deployments, set `GITHUB_RELEASE_INFO_ENABLED=false` (`github.release.info.enabled: false`).
 
 # Contributing
 
